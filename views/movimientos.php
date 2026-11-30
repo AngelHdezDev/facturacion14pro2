@@ -1,0 +1,338 @@
+        <?php
+        $movementPage = max(1, (int) ($_GET['page'] ?? 1));
+        $movementSearch = trim((string) ($_GET['q'] ?? ''));
+        [$movementFrom, $movementTo] = in_array($movementKey, ['cartera', 'asignados'], true)
+            ? filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '')
+            : ['', ''];
+        $movementDateType = $movementKey === 'cartera'
+            && (string) ($_GET['date_type'] ?? 'bank') === 'assigned'
+                ? 'assigned'
+                : 'bank';
+        $requestedMovementPerPage = strtolower(trim((string) ($_GET['per_page'] ?? '25')));
+        $movementPerPageValue = '25';
+        $movementPerPage = 25;
+        $movementDocumentFilterLabels = [
+            'internal' => 'Interno',
+            'document' => 'Con documento',
+            'none' => 'Sin documento',
+        ];
+        $movementTypeFilterLabels = [
+            '' => 'Todos',
+            'deposit' => 'Depósitos',
+            'withdrawal' => 'Retiros',
+        ];
+        $requestedDocumentFilters = $_GET['doc_filter'] ?? [];
+        $requestedDocumentFilters = is_array($requestedDocumentFilters)
+            ? $requestedDocumentFilters
+            : [$requestedDocumentFilters];
+        $movementDocumentFilters = $movementKey === 'asignados'
+            ? array_values(array_unique(array_intersect(
+                array_map('strval', $requestedDocumentFilters),
+                array_keys($movementDocumentFilterLabels)
+            )))
+            : [];
+        if (in_array('document', $movementDocumentFilters, true)
+            && in_array('none', $movementDocumentFilters, true)) {
+            $movementDocumentFilters = array_values(array_filter(
+                $movementDocumentFilters,
+                static fn (string $filter): bool => $filter !== 'none'
+            ));
+        }
+        $requestedMovementTypeFilter = (string) ($_GET['movement_type'] ?? '');
+        $movementTypeFilter = $movementKey === 'asignados'
+            && array_key_exists($requestedMovementTypeFilter, $movementTypeFilterLabels)
+                ? $requestedMovementTypeFilter
+                : '';
+        if ($movementTypeFilter === 'withdrawal') {
+            $movementDocumentFilters = array_values(array_filter(
+                $movementDocumentFilters,
+                static fn (string $filter): bool => !in_array($filter, ['document', 'none'], true)
+            ));
+        }
+        $movementDocumentFilterForcesDeposits = array_intersect(
+            ['document', 'none'],
+            $movementDocumentFilters
+        ) !== [];
+        if ($movementDocumentFilterForcesDeposits) {
+            $movementTypeFilter = 'deposit';
+        }
+        $movementCompanies = $movementKey === 'asignados'
+            ? movement_repository()->companiesForFilter()
+            : [];
+        $validMovementCompanyIds = array_map(
+            static fn (array $company): int => (int) $company['id'],
+            $movementCompanies
+        );
+        $requestedExcludedCompanies = $_GET['company_exclude'] ?? [];
+        $requestedExcludedCompanies = is_array($requestedExcludedCompanies)
+            ? $requestedExcludedCompanies
+            : [$requestedExcludedCompanies];
+        $movementExcludedCompanies = $movementKey === 'asignados'
+            ? array_values(array_unique(array_intersect(
+                array_map('intval', $requestedExcludedCompanies),
+                $validMovementCompanyIds
+            )))
+            : [];
+        $movementListsAll = false;
+        $movementSupportsFullPagination = true;
+        $movementHasAppliedFilter = $movementSearch !== '' || $movementFrom !== '' || $movementTo !== ''
+            || $movementDocumentFilters !== [] || $movementTypeFilter !== ''
+            || $movementExcludedCompanies !== [];
+        if ($movementSupportsFullPagination && in_array($requestedMovementPerPage, ['25', '50', '100'], true)) {
+            $movementPerPageValue = $requestedMovementPerPage;
+            $movementPerPage = (int) $requestedMovementPerPage;
+        } elseif ($movementSupportsFullPagination && $requestedMovementPerPage === 'all' && $movementHasAppliedFilter) {
+            $movementPerPageValue = 'all';
+            $movementPerPage = 0;
+        }
+        $movementClientId = $clientPortal->walletId;
+        $movementClient = $movementClientId ? movement_repository()->client($movementClientId) : null;
+        $movementHasVisibleSearch = in_array($movementKey, ['sin-asignar', 'asignados'], true);
+        $movementResult = movement_repository()->page(
+            $movementKey,
+            $movement,
+            $movementListsAll ? '' : $movementSearch,
+            $movementPage,
+            $movementPerPage,
+            $movementClientId,
+            $movementDocumentFilters,
+            $movementTypeFilter,
+            $movementFrom,
+            $movementTo,
+            $movementDateType,
+            $movementExcludedCompanies
+        );
+        $visibleMovementInvoices = $visibleMovementComplements = [];
+        if ($clientPortal !== null) {
+            $rows = $movementResult['rows'] ?? [];
+            $visibleMovementInvoices = $clientPortal->visibleDocumentIds('factura', array_merge(
+                array_column($rows, 'id_factura'),
+                array_column($rows, 'matched_invoice_id')
+            ));
+            $visibleMovementComplements = $clientPortal->visibleDocumentIds('complemento', array_column($rows, 'id_factura_res'));
+        }
+        $movementPaginationQuery = [
+            'movement' => $movementKey,
+            'client' => $movementClient['id'] ?? null,
+            'q' => $movementSearch ?: null,
+            'doc_filter' => $movementDocumentFilters ?: null,
+            'movement_type' => $movementTypeFilter ?: null,
+            'company_exclude' => $movementExcludedCompanies ?: null,
+            'from' => $movementFrom ?: null,
+            'to' => $movementTo ?: null,
+            'date_type' => $movementKey === 'cartera' ? $movementDateType : null,
+            'per_page' => $movementSupportsFullPagination ? $movementPerPageValue : null,
+        ];
+        $movementPageNumbers = [];
+        if ($movementSupportsFullPagination && $movementPerPageValue !== 'all' && $movementResult) {
+            $currentMovementPage = (int) $movementResult['page'];
+            $lastMovementPage = (int) $movementResult['lastPage'];
+            $firstVisiblePage = max(1, $currentMovementPage - 2);
+            $lastVisiblePage = min($lastMovementPage, $currentMovementPage + 2);
+            if ($currentMovementPage <= 3) {
+                $lastVisiblePage = min($lastMovementPage, 5);
+            }
+            if ($currentMovementPage >= $lastMovementPage - 2) {
+                $firstVisiblePage = max(1, $lastMovementPage - 4);
+            }
+            $movementPageNumbers = range($firstVisiblePage, $lastVisiblePage);
+        }
+        ?>
+        <section class="report-intro movement-intro">
+            <p><?= e($movementClient ? 'Movimientos de la cartera ' . $movementClient['nombre'] . ' (#' . $movementClient['id'] . ').' : $movement['description']) ?></p>
+        </section>
+
+        <section class="panel movement-panel<?= $movementKey === 'cartera' ? ' movement-panel-cartera' : '' ?>">
+            <div class="panel-heading list-tools">
+                <div><p class="eyebrow">Movimientos</p><h2><?= number_format((int) $movementResult['total']) ?> movimientos</h2><p class="panel-copy"><?= $movementListsAll ? 'Total de movimientos pendientes' : ($movementSupportsFullPagination ? 'Total de resultados encontrados' : 'Resultados de la página actual') ?></p></div>
+                <form method="get" class="search<?= $movementKey === 'asignados' ? ' movement-filter-toolbar' : '' ?>"<?= $movementHasVisibleSearch ? ' data-visible-movement-search' : '' ?><?= $movementListsAll ? ' data-local-movement-search' : '' ?>>
+                    <input type="hidden" name="movement" value="<?= e($movementKey) ?>">
+                    <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
+                    <?php if ($movementKey === 'cartera'): ?><fieldset class="movement-date-type"><legend>Filtrar rango por</legend><div><label><input type="radio" name="date_type" value="bank" <?= $movementDateType === 'bank' ? 'checked' : '' ?>><span>Fecha de banco</span></label><label><input type="radio" name="date_type" value="assigned" <?= $movementDateType === 'assigned' ? 'checked' : '' ?>><span>Fecha de asignación</span></label></div></fieldset><label class="movement-date-filter"><span>Desde</span><input type="date" name="from" value="<?= e($movementFrom) ?>"></label><label class="movement-date-filter"><span>Hasta</span><input type="date" name="to" value="<?= e($movementTo) ?>"></label><?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?><label class="movement-date-filter"><span>Fecha inicio</span><input type="date" name="from" value="<?= e($movementFrom) ?>" aria-label="Fecha de asignación inicial"></label><label class="movement-date-filter"><span>Fecha fin</span><input type="date" name="to" value="<?= e($movementTo) ?>" aria-label="Fecha de asignación final"></label><?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?><label class="movement-type-filter"><span>Tipo de movimiento</span><select name="movement_type" data-movement-type-filter><?php foreach ($movementTypeFilterLabels as $filterValue => $filterLabel): ?><option value="<?= e($filterValue) ?>" <?= $movementTypeFilter === $filterValue ? 'selected' : '' ?>><?= e($filterLabel) ?></option><?php endforeach; ?></select></label><?php endif; ?>
+                    <?php if ($movementKey === 'asignados' && $movementCompanies !== []): ?>
+                        <?php $selectedMovementCompanyCount = count($movementCompanies) - count($movementExcludedCompanies); ?>
+                        <div class="movement-company-filter-group">
+                            <span>Empresas</span>
+                            <details class="movement-company-filter" data-company-filter>
+                                <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V6h7v14M11 10h9v10M7 9h1m-1 4h1m-1 4h1m7-3h1m-1 3h1"/></svg><span>Seleccionar</span><b data-company-filter-count><?= $selectedMovementCompanyCount === count($movementCompanies) ? 'Todas' : e($selectedMovementCompanyCount . ' de ' . count($movementCompanies)) ?></b></summary>
+                                <div class="movement-company-filter-panel">
+                                    <header><div><strong>Empresas visibles</strong><small>Desmarca las que no quieras mostrar.</small></div><span data-company-filter-live role="status" aria-live="polite"><?= e($selectedMovementCompanyCount . ' seleccionadas') ?></span></header>
+                                    <label class="movement-company-filter-search"><span class="sr-only">Buscar empresa dentro del filtro</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input type="search" placeholder="Buscar empresa…" autocomplete="off" data-company-filter-search></label>
+                                    <div class="movement-company-filter-actions"><button type="button" data-company-filter-all>Marcar todas</button><button type="button" data-company-filter-none>Desmarcar todas</button></div>
+                                    <div class="movement-company-filter-options" data-company-filter-options>
+                                        <?php foreach ($movementCompanies as $company): ?>
+                                            <?php $companyExcluded = in_array((int) $company['id'], $movementExcludedCompanies, true); ?>
+                                            <label data-company-filter-option data-company-search="<?= e(mb_strtolower((string) $company['razon']) . ' ' . $company['id']) ?>"><input type="checkbox" value="<?= e($company['id']) ?>" data-company-filter-checkbox <?= $companyExcluded ? '' : 'checked' ?>><span><strong><?= e($company['razon']) ?></strong><small>#<?= e($company['id']) ?></small></span></label>
+                                        <?php endforeach; ?>
+                                        <p class="movement-company-filter-empty" data-company-filter-empty hidden>No hay empresas que coincidan.</p>
+                                    </div>
+                                    <footer><button class="button primary" type="submit">Aplicar empresas</button></footer>
+                                </div>
+                            </details>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?><fieldset class="movement-document-filters"><legend>Tipo de relación</legend><div><?php foreach ($movementDocumentFilterLabels as $filterValue => $filterLabel): ?><?php $isDocumentSwitch = in_array($filterValue, ['document', 'none'], true); ?><label<?= $isDocumentSwitch ? ' class="is-switch"' : '' ?>><input type="checkbox" name="doc_filter[]" value="<?= e($filterValue) ?>" <?= in_array($filterValue, $movementDocumentFilters, true) ? 'checked' : '' ?><?= $isDocumentSwitch ? ' role="switch" data-document-switch' . ($movementTypeFilter === 'withdrawal' ? ' disabled aria-disabled="true"' : '') : '' ?>><?php if ($isDocumentSwitch): ?><span class="switch-track" aria-hidden="true"></span><?php endif; ?><span><?= e($filterLabel) ?></span></label><?php endforeach; ?></div><small>Con documento y Sin documento son excluyentes, aplican solo a depósitos y se desactivan al seleccionar Retiros.</small></fieldset><?php endif; ?>
+                    <?php if ($movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>
+                    <?php if (!$movementListsAll): ?><button class="button<?= $movementKey === 'asignados' ? ' movement-filter-submit' : '' ?>" type="submit">Buscar</button><?php endif; ?>
+                    <?php if ($movementKey === 'cartera' && ($movementSearch !== '' || $movementFrom !== '' || $movementTo !== '' || $movementDateType !== 'bank')): ?><a class="button subtle" href="?<?= e(http_build_query(['movement'=>'cartera','client'=>$movementClient['id'] ?? null])) ?>">Limpiar</a><?php endif; ?>
+                    <?php if ($movementHasVisibleSearch): ?><small class="movement-visible-search-status" id="visibleMovementSearchStatus" data-visible-movement-status aria-live="polite"><?= number_format(count($movementResult['rows'])) ?> registros visibles. <?= $movementListsAll ? 'Escribe para filtrar todos los movimientos pendientes.' : 'Escribe para filtrar esta página; presiona Enter para buscar en todo el historial.' ?></small><?php endif; ?>
+                </form>
+            </div>
+            <div class="table-wrap">
+                <table class="movement-table<?= $movementKey === 'cartera' ? ' movement-table-cartera' : '' ?> has-actions"<?= $movementHasVisibleSearch ? ' data-visible-movement-table' : '' ?>>
+                    <thead><tr><?php foreach ($movement['columns'] as $column): ?><th><?= e(is_array($column) ? $column['label'] : $column) ?></th><?php endforeach; ?><th>Acción</th></tr></thead>
+                    <tbody<?= $movementHasVisibleSearch ? ' data-visible-movement-body' : '' ?>>
+                    <?php foreach ($movementResult['rows'] as $row): ?>
+                        <?php
+                        $isWithdrawalMovement = strcasecmp(
+                            trim((string) ($row['tipo_movimiento'] ?? '')),
+                            'Retiro'
+                        ) === 0;
+                        $movementInvoiceId = App\Movements::invoiceDocumentId($row['id_factura'] ?? null);
+                        $rawMovementComplementId = trim((string) ($row['id_factura_res'] ?? ''));
+                        $movementComplementId = preg_match('/^[0-9]+$/D', $rawMovementComplementId)
+                            && (int) $rawMovementComplementId > 0
+                                ? (int) $rawMovementComplementId
+                                : 0;
+                        $hasStoredMovementDocument = $movementInvoiceId > 0 || $movementComplementId > 0;
+                        $matchedMovementInvoiceId = !$hasStoredMovementDocument
+                            && (int) ($row['client_id'] ?? 0) === 13
+                                ? (int) ($row['matched_invoice_id'] ?? 0)
+                                : 0;
+                        $displayMovementInvoiceId = $isWithdrawalMovement
+                            ? 0
+                            : ($movementInvoiceId > 0 ? $movementInvoiceId : $matchedMovementInvoiceId);
+                        if ($clientPortal !== null) {
+                            $displayMovementInvoiceId = isset($visibleMovementInvoices[$displayMovementInvoiceId]) ? $displayMovementInvoiceId : 0;
+                            $movementComplementId = isset($visibleMovementComplements[$movementComplementId]) ? $movementComplementId : 0;
+                        }
+                        $movementPendingInvoiceCount = max(0, (int) ($row['pending_invoice_count'] ?? 0));
+                        $movementClientHasPendingInvoices = $movementPendingInvoiceCount > 0;
+                        ?>
+                        <?php $canCreateMovementComplement = $canIssueFiscalDocuments
+                            && !$isWithdrawalMovement
+                            && (string) ($row['status'] ?? '') === 'asignado'
+                            && abs((float) ($row['monto'] ?? 0)) > 0.005
+                            && (int) ($row['client_id'] ?? 0) > 0
+                            && (int) ($row['company_id'] ?? 0) > 0
+                            && !$hasStoredMovementDocument
+                            && $matchedMovementInvoiceId <= 0; ?>
+                        <?php $canCreateMovementInvoice = $canIssueFiscalDocuments
+                            && !$isWithdrawalMovement
+                            && (string) ($row['status'] ?? '') === 'asignado'
+                            && (int) ($row['client_id'] ?? 0) > 0
+                            && (int) ($row['company_id'] ?? 0) > 0
+                            && !$hasStoredMovementDocument
+                            && $matchedMovementInvoiceId <= 0;
+                        $movementComplementUnavailableWithoutDocuments = $canIssueFiscalDocuments
+                            && !$isWithdrawalMovement
+                            && (string) ($row['status'] ?? '') === 'asignado'
+                            && abs((float) ($row['monto'] ?? 0)) > 0.005
+                            && (int) ($row['client_id'] ?? 0) > 0
+                            && (int) ($row['company_id'] ?? 0) > 0
+                            && !$hasStoredMovementDocument
+                            && $matchedMovementInvoiceId <= 0
+                            && !$movementClientHasPendingInvoices;
+                        $hasMovementContextMenu = !$isWithdrawalMovement
+                            && ($displayMovementInvoiceId > 0
+                                || $movementComplementId > 0
+                                || ($canCreateMovementComplement || $canCreateMovementInvoice)); ?>
+                        <?php
+                        $visibleMovementSearchText = '';
+                        if ($movementHasVisibleSearch) {
+                            $visibleMovementSearchValues = [];
+                            foreach ($movement['columns'] as $searchColumnKey => $searchColumn) {
+                                $searchColumnConfig = is_array($searchColumn) ? $searchColumn : [];
+                                $searchColumnRaw = $row[$searchColumnKey] ?? '';
+                                $visibleMovementSearchValues[] = (string) $searchColumnRaw;
+                                $visibleMovementSearchValues[] = display_field_value((string) $searchColumnKey, $searchColumnRaw, $searchColumnConfig['format'] ?? 'text');
+                                if (is_array($searchColumn)) {
+                                    foreach ((array) ($searchColumn['secondary'] ?? []) as $searchSecondaryKey => $searchSecondaryLabel) {
+                                        $searchSecondaryKey = is_int($searchSecondaryKey) ? (string) $searchSecondaryLabel : (string) $searchSecondaryKey;
+                                        $searchSecondaryRaw = $row[$searchSecondaryKey] ?? '';
+                                        $visibleMovementSearchValues[] = (string) $searchSecondaryRaw;
+                                        $visibleMovementSearchValues[] = display_field_value(
+                                            $searchSecondaryKey,
+                                            $searchSecondaryRaw,
+                                            ((array) ($searchColumn['secondaryFormat'] ?? []))[$searchSecondaryKey] ?? 'text'
+                                        );
+                                    }
+                                }
+                            }
+                            $visibleMovementSearchText = implode(' ', $visibleMovementSearchValues);
+                        }
+                        ?>
+                        <tr<?= $hasMovementContextMenu ? ' data-record-row' : '' ?><?= $movementHasVisibleSearch ? ' data-visible-search-row data-visible-search-text="' . e($visibleMovementSearchText) . '"' : '' ?>>
+                            <?php foreach ($movement['columns'] as $columnKey => $column): ?>
+                                <?php
+                                $columnConfig = is_array($column) ? $column : [];
+                                $format = $columnConfig['format'] ?? 'text';
+                                $secondaryColumns = (array) ($columnConfig['secondary'] ?? []);
+                                $secondaryFormats = (array) ($columnConfig['secondaryFormat'] ?? []);
+                                $titleParts = [display_field_value((string) $columnKey, $row[$columnKey] ?? null, $format)];
+                                foreach ($secondaryColumns as $secondaryKey => $secondaryLabel) {
+                                    if (is_int($secondaryKey)) {
+                                        $secondaryKey = (string) $secondaryLabel;
+                                        $secondaryLabel = '';
+                                    }
+                                    if (($row[$secondaryKey] ?? null) !== null && ($row[$secondaryKey] ?? '') !== '') {
+                                        $secondaryValue = display_field_value((string) $secondaryKey, $row[$secondaryKey], $secondaryFormats[$secondaryKey] ?? 'text');
+                                        $titleParts[] = ($secondaryLabel !== '' ? $secondaryLabel . ': ' : '') . $secondaryValue;
+                                    }
+                                }
+                                ?>
+                                <td<?= $movementKey === 'cartera' && $columnKey === 'fecha_banco' ? ' class="movement-date-cell"' : '' ?> title="<?= e(implode(' · ', $titleParts)) ?>">
+                                    <span class="movement-cell-main<?= in_array($columnKey, ['detalles', 'detalle', 'descripcion', 'descripcion_detallada'], true) ? ' movement-detail-text' : '' ?>">
+                                        <?= e(display_field_value((string) $columnKey, $row[$columnKey] ?? null, $format)) ?>
+                                    </span>
+                                    <?php foreach ($secondaryColumns as $secondaryKey => $secondaryLabel): ?>
+                                        <?php
+                                        if (is_int($secondaryKey)) {
+                                            $secondaryKey = (string) $secondaryLabel;
+                                            $secondaryLabel = '';
+                                        }
+                                        $secondaryRaw = $row[$secondaryKey] ?? null;
+                                        if ($secondaryRaw === null || $secondaryRaw === '') {
+                                            continue;
+                                        }
+                                        ?>
+                                        <span class="movement-cell-secondary<?= in_array($secondaryKey, ['detalles', 'detalle', 'descripcion', 'descripcion_detallada'], true) ? ' movement-detail-text' : '' ?>">
+                                            <?php if ($secondaryLabel !== ''): ?><b><?= e($secondaryLabel) ?>:</b><?php endif; ?>
+                                            <?= e(display_field_value((string) $secondaryKey, $secondaryRaw, $secondaryFormats[$secondaryKey] ?? 'text')) ?>
+                                        </span>
+                                    <?php endforeach; ?>
+                                </td>
+                            <?php endforeach; ?>
+                                <td class="movement-action">
+                                    <?php if ($hasMovementContextMenu): ?>
+                                        <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del movimiento #<?= e($row['id']) ?>">•••</button>
+                                        <div class="record-action-source" hidden><?php if ($displayMovementInvoiceId > 0 || $movementComplementId > 0): ?><?php if ($displayMovementInvoiceId > 0): ?><a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?document=invoice_pdf&amp;id=<?= e($displayMovementInvoiceId) ?>" target="_blank" rel="noopener">Mostrar factura</a><?php endif; ?><?php if ($movementComplementId > 0): ?><a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?complement=detail&amp;id=<?= e($movementComplementId) ?>">Mostrar complemento</a><?php endif; ?><?php else: ?><?php if ($canCreateMovementInvoice): ?><a data-record-action data-action-label="Hacer factura" data-action-icon="document" href="?invoice=create&amp;payment_id=<?= e($row['id']) ?>">Hacer factura</a><?php endif; ?><?php if ($canCreateMovementComplement): ?><a data-record-action data-action-label="Hacer complemento" data-action-icon="receipt" href="?complement=create&amp;payment_id=<?= e($row['id']) ?>">Hacer complemento</a><?php elseif ($movementComplementUnavailableWithoutDocuments): ?><button type="button" disabled data-record-action data-action-disabled data-action-label="Hacer complemento (Sin documentos)" data-action-icon="receipt">Hacer complemento (Sin documentos)</button><?php endif; ?><?php endif; ?></div>
+                                    <?php else: ?>
+                                        <span aria-hidden="true">—</span>
+                                    <?php endif; ?>
+                                </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if ($movementResult['rows'] === []): ?><tr><td colspan="<?= count($movement['columns']) + 1 ?>" class="empty">No hay movimientos para mostrar.</td></tr><?php endif; ?>
+                    <?php if ($movementHasVisibleSearch && $movementResult['rows'] !== []): ?><tr class="movement-visible-search-empty" data-visible-search-empty hidden><td colspan="<?= count($movement['columns']) + 1 ?>" class="empty"><?= $movementListsAll ? 'Ningún movimiento pendiente coincide con la búsqueda.' : 'Ningún registro visible coincide. Presiona Enter para buscar en todo el historial.' ?></td></tr><?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pagination">
+                <span><?php if ($movementSupportsFullPagination && $movementPerPageValue === 'all'): ?><?= number_format((int) $movementResult['total']) ?> resultados<?php elseif ($movementSupportsFullPagination): ?>Página <?= e($movementResult['page']) ?> de <?= e($movementResult['lastPage']) ?> · <?= number_format((int) $movementResult['total']) ?> resultados<?php else: ?>Página <?= e($movementResult['page']) ?><?= $movementResult['hasNext'] ? ' · Hay más resultados' : '' ?><?php endif; ?></span>
+                <?php if ($movementSupportsFullPagination && $movementPerPageValue !== 'all'): ?>
+                    <nav class="pagination-pages" aria-label="Páginas de movimientos">
+                        <?php if ($movementResult['page'] > 1): ?><a class="button pagination-direction" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => $movementResult['page'] - 1])) ?>" rel="prev">← Anterior</a><?php endif; ?>
+                        <?php if ($movementPageNumbers !== [] && $movementPageNumbers[0] > 1): ?><a class="button pagination-number" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => 1])) ?>" aria-label="Ir a la página 1">1</a><?php if ($movementPageNumbers[0] > 2): ?><span class="pagination-ellipsis" aria-hidden="true">…</span><?php endif; ?><?php endif; ?>
+                        <?php foreach ($movementPageNumbers as $pageNumber): ?><?php if ($pageNumber === (int) $movementResult['page']): ?><span class="button pagination-number is-current" aria-current="page"><?= e($pageNumber) ?></span><?php else: ?><a class="button pagination-number" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => $pageNumber])) ?>" aria-label="Ir a la página <?= e($pageNumber) ?>"><?= e($pageNumber) ?></a><?php endif; ?><?php endforeach; ?>
+                        <?php if ($movementPageNumbers !== [] && $movementPageNumbers[count($movementPageNumbers) - 1] < (int) $movementResult['lastPage']): ?><?php if ($movementPageNumbers[count($movementPageNumbers) - 1] < (int) $movementResult['lastPage'] - 1): ?><span class="pagination-ellipsis" aria-hidden="true">…</span><?php endif; ?><a class="button pagination-number" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => $movementResult['lastPage']])) ?>" aria-label="Ir a la página <?= e($movementResult['lastPage']) ?>"><?= e($movementResult['lastPage']) ?></a><?php endif; ?>
+                        <?php if ($movementResult['page'] < $movementResult['lastPage']): ?><a class="button pagination-direction" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => $movementResult['page'] + 1])) ?>" rel="next">Siguiente →</a><?php endif; ?>
+                    </nav>
+                <?php else: ?>
+                    <div><?php if ($movementResult['page'] > 1): ?><a class="button" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => $movementResult['page'] - 1])) ?>">← Anterior</a><?php endif; ?><?php if ($movementResult['hasNext']): ?><a class="button" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => $movementResult['page'] + 1])) ?>">Siguiente →</a><?php endif; ?></div>
+                <?php endif; ?>
+            </div>
+        </section>

@@ -1,0 +1,7 @@
+/vendor/
+/.env
+/.env.*
+/storage/*
+!/storage/.htaccess
+XML-sinfirma-complemento-*.xml
+XML-complemento-*.xml

@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+use PDO;
+use RuntimeException;
+
+final class ClientPortalAccess
+{
+    private ?array $companies = null;
+
+    public function __construct(private readonly PDO $pdo, private readonly int $userId, public readonly int $walletId)
+    {
+    }
+
+    public static function isClientRole(string $role): bool
+    {
+        return strtolower(trim($role)) === 'cliente';
+    }
+
+    public static function load(PDO $pdo, int $userId): self
+    {
+        $query = $pdo->prepare('SELECT c.id FROM usuarios u
+            INNER JOIN clientes c ON c.id = u.cliente WHERE u.id = :user');
+        $query->execute(['user' => $userId]);
+        return new self($pdo, $userId, (int) $query->fetchColumn());
+    }
+
+    public static function allowsRoute(array $query, string $method): bool
+    {
+        foreach ([
+            'movement' => [['asignados', 'cartera'], ['GET'], 'client q from to date_type movement_type doc_filter company_exclude per_page page'],
+            'invoice' => [['list', 'create', 'complements'], ['GET', 'POST'], 'id q from to pending automatic page export payment_id data client company'],
+            'complement' => [['list', 'create', 'detail'], ['GET', 'POST'], 'id q from to page export payment_id invoice_id data client company_id lookup_mode uuid receiver_id'],
+            'document' => [['invoice_pdf', 'invoice_xml', 'invoice_pre_xml', 'complement_pdf', 'complement_xml'], ['GET'], 'id'],
+            'invoice_email' => [['1'], ['POST'], ''],
+            'complement_email' => [['1'], ['POST'], ''],
+            'global_search' => [['1'], ['GET'], 'q'],
+            'security' => [['passkeys'], ['GET'], ''],
+        ] as $route => [$values, $methods, $parameters]) {
+            if (isset($query[$route])) {
+                return in_array($query[$route], $values, true)
+                    && in_array($method, $methods, true)
+                    && array_diff(array_keys($query), [$route, ...explode(' ', $parameters)]) === [];
+            }
+        }
+        return false;
+    }
+
+    public static function movementModules(): array
+    {
+        $movements = array_intersect_key(Movements::all(), ['asignados' => true, 'cartera' => true]);
+        unset($movements['asignados']['action']);
+        $movements['asignados']['description'] = 'Consulta los movimientos asignados a tu cartera.';
+        $movements['cartera']['label'] = 'Mi cartera';
+        return $movements;
+    }
+
+    public function companies(): array
+    {
+        if ($this->companies === null) {
+            $query = $this->pdo->prepare('SELECT e.id, e.razon, e.rfc FROM empresas e
+                WHERE EXISTS (SELECT 1 FROM cliente_empresa ce WHERE ce.id_usuario = :user AND ce.id_empresa = e.id)
+                ORDER BY e.razon');
+            $query->execute(['user' => $this->userId]);
+            $this->companies = $query->fetchAll();
+        }
+        return $this->companies;
+    }
+
+    public function walletOptions(): array
+    {
+        $query = $this->pdo->prepare('SELECT id, nombre FROM clientes WHERE id = :wallet');
+        $query->execute(['wallet' => $this->walletId]);
+        return $query->fetchAll();
+    }
+
+    public function canIssue(int $companyId): bool
+    {
+        return $this->walletId > 0 && $companyId > 0
+            && in_array($companyId, array_map('intval', array_column($this->companies(), 'id')), true);
+    }
+
+    public function assertCompany(int $companyId): void
+    {
+        if (!$this->canIssue($companyId)) {
+            throw new RuntimeException('La empresa emisora no está autorizada para tu usuario.');
+        }
+    }
+
+    public function assertWallet(mixed $walletId): void
+    {
+        if ($this->walletId <= 0 || (string) $walletId !== (string) $this->walletId) {
+            throw new RuntimeException('El registro no está disponible para tu cartera.');
+        }
+    }
+
+    public function scope(string $column): string
+    {
+        // El ID se obtiene de la base de datos y se convierte a entero al cargar el usuario.
+        return $this->walletId > 0 ? " AND {$column} = '{$this->walletId}'" : ' AND 1 = 0';
+    }
+
+    public function visibleDocumentIds(string $kind, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+        $table = $this->documentTable($kind);
+        $visible = [];
+        foreach (array_chunk($ids, 1000) as $batch) {
+            $placeholders = implode(',', array_fill(0, count($batch), '?'));
+            $query = $this->pdo->prepare("SELECT id FROM {$table} WHERE id IN ({$placeholders})" . $this->scope('nombre'));
+            $query->execute($batch);
+            $visible += array_fill_keys($query->fetchAll(PDO::FETCH_COLUMN), true);
+        }
+        return $visible;
+    }
+
+    public function assertDocument(string $kind, int $id, bool $issuing = false): void
+    {
+        $table = $this->documentTable($kind);
+        $query = $this->pdo->prepare("SELECT razon FROM {$table} WHERE id = :id" . $this->scope('nombre'));
+        $query->execute(['id' => $id]);
+        $companyId = $query->fetchColumn();
+        if ($companyId === false) {
+            throw new RuntimeException('El documento no está disponible para tu cartera.');
+        }
+        if ($issuing) {
+            $this->assertCompany((int) $companyId);
+        }
+        if ($kind === 'complemento') {
+            $relations = $this->pdo->prepare('SELECT 1 FROM facturar_rel_complementos rel
+                WHERE rel.id_complemento = :id AND NOT EXISTS (
+                    SELECT 1 FROM facturas f WHERE f.id = rel.id_factura' . $this->scope('f.nombre') . '
+                ) LIMIT 1');
+            $relations->execute(['id' => $id]);
+            if ($relations->fetchColumn() !== false) {
+                throw new RuntimeException('El archivo completo requiere revisión de un administrador porque incluye facturas fuera de tu cartera.');
+            }
+        }
+    }
+
+    private function documentTable(string $kind): string
+    {
+        return match ($kind) {
+            'factura' => 'facturas',
+            'complemento' => 'facturas_complementos',
+        };
+    }
+}

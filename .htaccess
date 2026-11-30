@@ -1,0 +1,15 @@
+Options -Indexes
+DirectoryIndex index.php
+
+<FilesMatch "^(?:\..*|composer\.(?:json|lock)|.*\.(?:md|sql|log|ini))$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(?:config|src|views|vendor|storage|tests)(?:/|$) - [F,L,NC]
+</IfModule>
+
+<FilesMatch "^(?!index\.php$).*\.php$">
+    Require all denied
+</FilesMatch>

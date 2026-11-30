@@ -1,0 +1,704 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/src/bootstrap.php';
+require_once __DIR__ . '/src/auth.php';
+require_once __DIR__ . '/src/webauthn.php';
+
+send_security_headers();
+
+handle_authentication();
+if (isset($_GET['webauthn'])) {
+    handle_webauthn_endpoint((string) $_GET['webauthn']);
+}
+
+$clientPortal = client_portal_access();
+if ($clientPortal === null) {
+    http_response_code(403);
+    exit('El portal está disponible para cuentas de cliente.');
+}
+if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    redirect('?movement=asignados');
+}
+if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
+    || ($clientPortal->walletId <= 0 && ($_GET['security'] ?? '') !== 'passkeys')) {
+    http_response_code(403);
+    header('Cache-Control: no-store');
+    $message = $clientPortal->walletId <= 0
+        ? 'Tu usuario no tiene una cartera asignada. Solicita la asignación a un administrador.'
+        : 'Tu usuario no tiene acceso a esta operación.';
+    if (isset($_GET['data']) || isset($_GET['global_search']) || isset($_GET['invoice_email']) || isset($_GET['complement_email'])) {
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['ok' => false, 'message' => $message], JSON_UNESCAPED_UNICODE);
+    } else {
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo $message;
+    }
+    exit;
+}
+
+if (isset($_GET['global_search']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    header('Content-Type: application/json; charset=UTF-8');
+    $query = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 120);
+    if (mb_strlen($query) < 2) {
+        echo json_encode(['ok' => true, 'query' => $query, 'results' => [
+            'payments' => [], 'invoices' => [], 'complements' => [], 'captures' => [],
+        ], 'total' => 0], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        exit;
+    }
+    try {
+        $results = global_search_repository()->search($query, current_operator_id());
+        $total = array_sum(array_map('count', $results));
+        echo json_encode(['ok' => true, 'query' => $query, 'results' => $results, 'total' => $total],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    } catch (Throwable) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'message' => 'No fue posible completar la búsqueda. Inténtalo nuevamente.'],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    exit;
+}
+
+if (isset($_GET['document']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    try {
+        current_operator_id();
+        $documentId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$documentId) {
+            throw new RuntimeException('El documento solicitado no es válido.');
+        }
+        $documentType = (string) $_GET['document'];
+        $documentKind = match ($documentType) {
+            'invoice_pdf', 'invoice_xml', 'invoice_pre_xml' => 'factura',
+            'complement_pdf', 'complement_xml' => 'complemento',
+            default => throw new RuntimeException('Tipo de documento no disponible.'),
+        };
+        $clientPortal->assertDocument($documentKind, (int) $documentId);
+        $document = match ($documentType) {
+            'invoice_pdf' => pdf_document_service()->invoice((int) $documentId),
+            'invoice_xml' => invoice_email_service()->xmlDocument((int) $documentId, false),
+            'invoice_pre_xml' => invoice_email_service()->xmlDocument((int) $documentId, true),
+            'complement_pdf' => pdf_document_service()->complement((int) $documentId),
+            'complement_xml' => local_complement_stamp_service()->xmlDocument((int) $documentId),
+            default => throw new RuntimeException('Tipo de documento no disponible.'),
+        };
+        header('Content-Type: ' . (str_ends_with($documentType, '_xml') ? 'application/xml; charset=UTF-8' : 'application/pdf'));
+        header('Content-Disposition: ' . (str_ends_with($documentType, '_xml') ? 'attachment' : 'inline') . '; filename="' . $document['filename'] . '"');
+        header('Content-Length: ' . strlen($document['bytes']));
+        header('Cache-Control: private, no-store');
+        echo $document['bytes'];
+    } catch (RuntimeException $exception) {
+        http_response_code(404);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo $exception->getMessage();
+    } catch (Throwable $exception) {
+        error_log('PDF fiscal local: ' . $exception->getMessage());
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo 'No fue posible generar el documento PDF.';
+    }
+    exit;
+}
+
+if (isset($_GET['invoice_email']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=UTF-8');
+    try {
+        verify_csrf();
+        $clientPortal->assertDocument('factura', (int) ($_POST['invoice_id'] ?? 0));
+        $result = invoice_email_service()->send(
+            (int) ($_POST['invoice_id'] ?? 0),
+            (string) ($_POST['email'] ?? ''),
+            current_operator_id()
+        );
+        $accepted = in_array((string) ($result['status'] ?? ''), ['sent', 'queued', 'scheduled'], true);
+        if (!$accepted) http_response_code(422);
+        echo json_encode(['ok' => $accepted, 'result' => $result, 'message' => $result['message'] ?? ''],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    } catch (RuntimeException $exception) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'message' => $exception->getMessage()],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    } catch (Throwable $exception) {
+        error_log('Invoice email: ' . $exception->getMessage());
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'message' => 'No fue posible confirmar el envío. Inténtalo nuevamente.'],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    exit;
+}
+
+if (isset($_GET['complement_email']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=UTF-8');
+    try {
+        verify_csrf();
+        $clientPortal->assertDocument('complemento', (int) ($_POST['complement_id'] ?? 0));
+        $result = complement_email_service()->send(
+            (int) ($_POST['complement_id'] ?? 0),
+            (string) ($_POST['email'] ?? ''),
+            current_operator_id()
+        );
+        $accepted = in_array((string) ($result['status'] ?? ''), ['sent', 'queued', 'scheduled'], true);
+        if (!$accepted) http_response_code(422);
+        echo json_encode(['ok' => $accepted, 'result' => $result, 'message' => $result['message'] ?? ''],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    } catch (RuntimeException $exception) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'message' => $exception->getMessage()],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    } catch (Throwable $exception) {
+        error_log('Complement email: ' . $exception->getMessage());
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'message' => 'No fue posible confirmar el envío. Inténtalo nuevamente.'],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    exit;
+}
+
+$movements = App\ClientPortalAccess::movementModules();
+$movementKey = (string) ($_GET['movement'] ?? '');
+$movement = $movements[$movementKey] ?? null;
+$invoiceView = (string) ($_GET['invoice'] ?? '');
+$invoiceModule = in_array($invoiceView, ['list', 'create', 'complements'], true);
+$invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
+$invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
+$complementView = (string) ($_GET['complement'] ?? '');
+$complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
+$canIssueFiscalDocuments = $clientPortal->companies() !== [];
+if (!$canIssueFiscalDocuments && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['data'])
+    && ($invoiceView === 'create' || $complementView === 'create')) {
+    flash('error', 'Tu usuario no tiene empresas emisoras autorizadas.');
+    redirect($invoiceView === 'create' ? '?invoice=list' : '?complement=list');
+}
+$securityView = (string) ($_GET['security'] ?? '');
+$securityModule = $securityView === 'passkeys';
+$id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT) ?: null;
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
+    && (($invoiceModule && $invoiceView === 'list') || ($complementModule && $complementView === 'list'))) {
+    try {
+        $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 160);
+        [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
+        if ($invoiceModule) {
+            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly);
+            $headers = [
+                'id' => 'ID', 'fecha' => 'Fecha', 'serie' => 'Serie', 'folio' => 'Folio',
+                'uuid' => 'UUID', 'empresa' => 'Empresa emisora', 'cliente' => 'Cliente',
+                'rfc' => 'RFC receptor', 'receptor' => 'Razón social receptora',
+                'metodo_pago' => 'Método de pago', 'forma_pago' => 'Forma de pago',
+                'status_pago' => 'Estado del pago', 'total' => 'Total',
+                'saldo_pendiente' => 'Saldo pendiente', 'estado_fiscal' => 'Estado fiscal',
+                'usuario' => 'Usuario',
+            ];
+            $rows = array_map(static fn (array $row): array => [
+                'id' => (int) $row['id'], 'fecha' => (string) $row['fecha'],
+                'serie' => (string) ($row['serie'] ?? ''), 'folio' => (string) ($row['folio'] ?? ''),
+                'uuid' => (string) ($row['uuid'] ?? ''), 'empresa' => (string) ($row['empresa'] ?? ''),
+                'cliente' => (string) ($row['cliente'] ?? ''), 'rfc' => (string) ($row['rfc'] ?? ''),
+                'receptor' => (string) ($row['receptor'] ?? ''),
+                'metodo_pago' => (string) ($row['metodo_pago'] ?? ''),
+                'forma_pago' => (string) ($row['forma_pago'] ?? ''),
+                'status_pago' => (string) ($row['status_pago'] ?? ''),
+                'total' => (float) ($row['total_iva'] ?? 0),
+                'saldo_pendiente' => (float) ($row['saldo_pendiente'] ?? 0),
+                'estado_fiscal' => (string) (($row['status'] ?? '') ?: (($row['uuid'] ?? '') !== '' ? 'Timbrada' : (($row['status_error'] ?? '') ?: 'Pendiente'))),
+                'usuario' => (string) ($row['usuario'] ?? ''),
+            ], $sourceRows);
+            $sheet = 'Facturas';
+            $fileName = 'facturas-' . date('Y-m-d') . '.xlsx';
+        } else {
+            $sourceRows = payment_complement_repository()->exportRows($search, $dateFrom, $dateTo);
+            $headers = [
+                'id' => 'ID', 'fecha_pago' => 'Fecha de pago', 'fecha_timbrado' => 'Fecha de timbrado',
+                'serie' => 'Serie', 'folio' => 'Folio', 'folio_interno' => 'Folio interno',
+                'uuid' => 'UUID', 'empresa' => 'Empresa emisora', 'cliente' => 'Cliente',
+                'rfc' => 'RFC receptor', 'receptor' => 'Razón social receptora',
+                'forma_pago' => 'Forma de pago', 'tratamiento' => 'Tratamiento',
+                'total' => 'Total', 'facturas' => 'Facturas relacionadas', 'estado' => 'Estado',
+            ];
+            $rows = array_map(static fn (array $row): array => [
+                'id' => (int) $row['id'], 'fecha_pago' => (string) ($row['fecha_pago'] ?? ''),
+                'fecha_timbrado' => (string) ($row['fecha_timbrado'] ?? ''),
+                'serie' => (string) ($row['serie'] ?? ''), 'folio' => (string) ($row['folio'] ?? ''),
+                'folio_interno' => (string) ($row['folio_interno'] ?? ''),
+                'uuid' => (string) ($row['uuid'] ?? ''), 'empresa' => (string) ($row['empresa'] ?? ''),
+                'cliente' => (string) ($row['cliente'] ?? ''), 'rfc' => (string) ($row['rfc'] ?? ''),
+                'receptor' => (string) ($row['receptor'] ?? ''),
+                'forma_pago' => (string) ($row['forma_pago'] ?? ''),
+                'tratamiento' => (string) (($row['tipo_complemento'] ?? '') ?: 'T'),
+                'total' => (float) ($row['total_factura'] ?? 0),
+                'facturas' => (int) ($row['facturas_relacionadas'] ?? 0),
+                'estado' => (string) (($row['uuid'] ?? '') !== '' ? 'Timbrado' : (($row['status'] ?? '') ?: (($row['status_error'] ?? '') ?: 'Pendiente'))),
+            ], $sourceRows);
+            $sheet = 'Complementos de pago';
+            $fileName = 'complementos-de-pago-' . date('Y-m-d') . '.xlsx';
+        }
+        $bytes = xlsx_export_service()->create($sheet, $headers, $rows);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $fileName . '"');
+        header('Content-Length: ' . strlen($bytes));
+        header('Cache-Control: private, no-store, max-age=0');
+        echo $bytes;
+    } catch (Throwable $exception) {
+        error_log('Excel fiscal: ' . $exception->getMessage());
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo 'No fue posible generar el archivo de Excel.';
+    }
+    exit;
+}
+if ($invoiceModule && isset($_GET['data'])) {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    try {
+        $data = match ((string) $_GET['data']) {
+            'receivers' => invoice_repository()->receivers((int) ($_GET['client'] ?? 0)),
+            'concepts' => invoice_repository()->concepts((int) ($_GET['company'] ?? 0)),
+            default => throw new RuntimeException('Catálogo de facturación desconocido.'),
+        };
+        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    } catch (RuntimeException $exception) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    exit;
+}
+
+if ($complementModule && isset($_GET['data'])) {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    try {
+        $data = match ((string) $_GET['data']) {
+            'receivers' => payment_complement_repository()->receivers(
+                (int) ($_GET['client'] ?? 0),
+                (int) ($_GET['company_id'] ?? 0)
+            ),
+            'invoice' => payment_complement_repository()->invoiceByUuid(
+                (string) ($_GET['uuid'] ?? ''),
+                (string) ($_GET['lookup_mode'] ?? '') === 'manual' ? (int) ($_GET['company_id'] ?? 0) : 0
+            ),
+            'pending_invoices' => payment_complement_repository()->pendingInvoicesForPayment(
+                (int) ($_GET['payment_id'] ?? 0),
+                (int) ($_GET['company_id'] ?? 0),
+                (int) ($_GET['receiver_id'] ?? 0)
+            ),
+            default => throw new RuntimeException('Consulta de complementos desconocida.'),
+        };
+        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    } catch (RuntimeException $exception) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    } catch (Throwable $exception) {
+        error_log('Complement data: ' . $exception->getMessage());
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'message' => 'No fue posible consultar la información de complementos.'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    exit;
+}
+try {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        verify_csrf();
+        $postAction = (string) ($_POST['action'] ?? '');
+        if ($complementModule) {
+            if (in_array($postAction, ['complement_create', 'complement_stamp'], true)) {
+                $operatorId = current_operator_id();
+                $isNewComplement = $postAction === 'complement_create';
+                $stampOnSave = $isNewComplement && ($_POST['stamp_on_save'] ?? '') === '1';
+                if ($isNewComplement) {
+                    if ($stampOnSave) {
+                        $submission = $_POST['stamp_submission'] ?? '';
+                        if (!is_string($submission) || preg_match('/^[a-f0-9]{32}$/D', $submission) !== 1) {
+                            throw new RuntimeException('Recarga el formulario antes de guardar y timbrar el complemento.');
+                        }
+                        $previousComplementId = (int) ($_SESSION['complement_stamp_submissions'][$submission] ?? 0);
+                        if ($previousComplementId > 0) {
+                            redirect('?complement=detail&id=' . $previousComplementId);
+                        }
+                        ignore_user_abort(true);
+                    }
+                    $complementId = payment_complement_repository()->create($_POST);
+                    if (!$stampOnSave) {
+                        flash('success', 'Complemento #' . $complementId . ' guardado con sus facturas relacionadas. Quedó pendiente de timbrado.');
+                        redirect('?complement=detail&id=' . $complementId);
+                    }
+                    $_SESSION['complement_stamp_submissions'][$submission] = $complementId;
+                    $_SESSION['complement_stamp_submissions'] = array_slice($_SESSION['complement_stamp_submissions'], -50, null, true);
+                } else {
+                    $complementId = (int) ($_POST['id'] ?? 0);
+                }
+                ignore_user_abort(true);
+                @set_time_limit(0);
+                try {
+                    $clientPortal->assertDocument('complemento', $complementId, true);
+                    $stampResult = local_complement_stamp_service()->stamp($complementId, $operatorId);
+                } catch (Throwable $stampException) {
+                    if (!$stampOnSave) throw $stampException;
+                    flash('error', 'El complemento #' . $complementId . ' se guardó, pero no se pudo confirmar el timbrado. '
+                        . $stampException->getMessage() . ' Revisa su estado antes de reintentar.');
+                    redirect('?complement=detail&id=' . $complementId);
+                }
+                $message = (string) $stampResult['message'];
+                try {
+                    $emailResult = complement_email_service()->sendToComplementContact($complementId, $operatorId, true, true);
+                    $message .= ' ' . ($emailResult['status'] === 'skipped'
+                        ? $emailResult['message']
+                        : 'Se adjuntaron el PDF y el XML al correo del cliente. ' . $emailResult['message']);
+                } catch (Throwable $emailException) {
+                    error_log('Complement automatic email #' . $complementId . ': ' . $emailException->getMessage());
+                    $message .= ' El complemento quedó timbrado, pero el correo automático no pudo completarse: ' . $emailException->getMessage();
+                }
+                flash('success', $stampOnSave ? 'Complemento #' . $complementId . ' guardado. ' . $message : $message);
+                redirect($stampOnSave ? '?complement=detail&id=' . $complementId : '?complement=list');
+            } elseif ($postAction === 'complement_delete') {
+                payment_complement_repository()->deletePending((int) ($_POST['id'] ?? 0));
+                flash('success', 'Complemento pendiente eliminado junto con sus relaciones.');
+                redirect('?complement=list');
+            } elseif ($postAction === 'complement_resend') {
+                $complementId = (int) ($_POST['id'] ?? 0);
+                $clientPortal->assertDocument('complemento', $complementId);
+                ignore_user_abort(true);
+                @set_time_limit(180);
+                $emailResult = complement_email_service()->sendToComplementContact(
+                    $complementId, current_operator_id(), true, true
+                );
+                if (($emailResult['status'] ?? '') === 'skipped') {
+                    throw new RuntimeException((string) $emailResult['message']);
+                }
+                flash('success', 'Se prepararon el PDF y el XML del complemento. ' . ($emailResult['message'] ?? ''));
+                redirect('?complement=list');
+            } else {
+                throw new RuntimeException('Acción de complemento no permitida.');
+            }
+        } elseif ($invoiceModule) {
+            if (in_array($postAction, ['invoice_create', 'invoice_stamp'], true)) {
+                $operatorId = current_operator_id();
+                $isNewInvoice = $postAction === 'invoice_create';
+                $stampOnSave = $isNewInvoice && ($_POST['stamp_on_save'] ?? '') === '1';
+                if ($isNewInvoice) {
+                    if ($stampOnSave) {
+                        $submission = $_POST['stamp_submission'] ?? '';
+                        if (!is_string($submission) || preg_match('/^[a-f0-9]{32}$/D', $submission) !== 1) {
+                            throw new RuntimeException('Recarga el formulario antes de guardar y timbrar la factura.');
+                        }
+                        $previousInvoiceId = (int) ($_SESSION['invoice_stamp_submissions'][$submission] ?? 0);
+                        if ($previousInvoiceId > 0) {
+                            redirect('?invoice=list&q=' . $previousInvoiceId);
+                        }
+                        ignore_user_abort(true);
+                    }
+                    $invoiceId = invoice_repository()->create($_POST, $operatorId);
+                    if (!$stampOnSave) {
+                        flash('success', 'Factura #' . $invoiceId . ' guardada con sus conceptos y relaciones. Quedó pendiente de timbrado.');
+                        redirect('?invoice=list');
+                    }
+                    $_SESSION['invoice_stamp_submissions'][$submission] = $invoiceId;
+                    $_SESSION['invoice_stamp_submissions'] = array_slice($_SESSION['invoice_stamp_submissions'], -50, null, true);
+                } else {
+                    $invoiceId = (int) ($_POST['id'] ?? 0);
+                }
+                ignore_user_abort(true);
+                @set_time_limit(0);
+                try {
+                    $clientPortal->assertDocument('factura', $invoiceId, true);
+                    $message = fiscal_document_service()->stampInvoice($invoiceId, $operatorId);
+                } catch (Throwable $stampException) {
+                    if (!$stampOnSave) throw $stampException;
+                    flash('error', 'La factura #' . $invoiceId . ' se guardó, pero no se pudo confirmar el timbrado. '
+                        . $stampException->getMessage() . ' Revisa su estado antes de reintentar.');
+                    redirect('?invoice=list&q=' . $invoiceId);
+                }
+                try {
+                    $emailResult = invoice_email_service()->sendToInvoiceContact($invoiceId, $operatorId, true, true);
+                    $message .= ' ' . ($emailResult['status'] === 'skipped'
+                        ? $emailResult['message']
+                        : 'Se prepararon el PDF y el XML para el correo del cliente. ' . $emailResult['message']);
+                } catch (Throwable $emailException) {
+                    error_log('Invoice automatic email #' . $invoiceId . ': ' . $emailException->getMessage());
+                    $message .= ' La factura quedó timbrada, pero el correo automático no pudo completarse: ' . $emailException->getMessage();
+                }
+                flash('success', $stampOnSave ? 'Factura #' . $invoiceId . ' guardada. ' . $message : $message);
+                redirect($stampOnSave ? '?invoice=list&q=' . $invoiceId : '?invoice=list');
+            } elseif ($postAction === 'invoice_resend') {
+                $invoiceId = (int) ($_POST['id'] ?? 0);
+                $clientPortal->assertDocument('factura', $invoiceId);
+                ignore_user_abort(true);
+                @set_time_limit(180);
+                $result = invoice_email_service()->sendToInvoiceContact($invoiceId, current_operator_id(), true, true);
+                if (($result['status'] ?? '') === 'skipped') {
+                    throw new RuntimeException((string) $result['message']);
+                }
+                flash('success', 'Se prepararon el PDF y el XML de Sistema 14 para el correo del cliente. ' . ($result['message'] ?? ''));
+                redirect('?invoice=list');
+            } elseif ($postAction === 'invoice_delete') {
+                invoice_repository()->deletePending((int) ($_POST['id'] ?? 0));
+                flash('success', 'Factura pendiente eliminada junto con sus conceptos.');
+                redirect('?invoice=list');
+            } else {
+                throw new RuntimeException('Acción de facturación no permitida.');
+            }
+        } else {
+            throw new RuntimeException('Acción no disponible.');
+        }
+    }
+} catch (RuntimeException $exception) {
+    flash('error', $exception->getMessage());
+    $route = $complementModule ? 'complement' : 'invoice';
+    $view = $complementModule ? $complementView : $invoiceView;
+    $query = [$route => $view ?: 'list'];
+    foreach (['id', 'payment_id', 'invoice_id'] as $parameter) {
+        if (isset($_GET[$parameter])) {
+            $query[$parameter] = (int) $_GET[$parameter];
+        }
+    }
+    redirect('?' . http_build_query($query));
+}
+$flash = take_flash();
+$complementPrefill = null;
+$complementPaymentPrefill = null;
+$invoicePaymentPrefill = null;
+if ($complementView === 'create' && isset($_GET['invoice_id'])) {
+    try {
+        $sourceInvoiceId = filter_var($_GET['invoice_id'], FILTER_VALIDATE_INT) ?: 0;
+        $complementPrefill = payment_complement_repository()->invoiceById($sourceInvoiceId);
+        if (!$complementPrefill || (int) $complementPrefill['metodo_pago'] !== 2) {
+            throw new RuntimeException('La factura seleccionada no existe o no usa el método PPD.');
+        }
+        $clientPortal->assertCompany((int) $complementPrefill['company_id']);
+        if (trim((string) $complementPrefill['uuid']) === '') {
+            throw new RuntimeException('La factura PPD debe estar timbrada antes de crear su complemento de pago.');
+        }
+        if ((float) $complementPrefill['saldo'] <= 0) {
+            throw new RuntimeException('La factura seleccionada ya no tiene saldo pendiente.');
+        }
+    } catch (RuntimeException $exception) {
+        flash('error', $exception->getMessage());
+        redirect('?invoice=list');
+    }
+} elseif ($complementView === 'create' && isset($_GET['payment_id'])) {
+    try {
+        $sourcePaymentId = filter_var($_GET['payment_id'], FILTER_VALIDATE_INT) ?: 0;
+        $complementPaymentPrefill = payment_complement_repository()->paymentPrefill($sourcePaymentId);
+    } catch (RuntimeException $exception) {
+        flash('error', $exception->getMessage());
+        redirect('?movement=asignados');
+    }
+}
+if ($invoiceView === 'create' && isset($_GET['payment_id'])) {
+    try {
+        $sourcePaymentId = filter_var($_GET['payment_id'], FILTER_VALIDATE_INT) ?: 0;
+        $invoicePaymentPrefill = invoice_repository()->paymentPrefill($sourcePaymentId);
+    } catch (RuntimeException $exception) {
+        flash('error', $exception->getMessage());
+        redirect('?movement=asignados');
+    }
+}
+$pageTitle = match (true) {
+    $securityModule => 'Llaves de acceso',
+    $invoiceView === 'create' => 'Crear factura',
+    $invoiceView === 'complements' => 'Complementos asociados',
+    $invoiceModule => 'Facturas',
+    $complementView === 'create' => 'Nuevo complemento de pago',
+    $complementView === 'detail' => 'Facturas asociadas al complemento',
+    $complementModule => 'Complementos de pago',
+    default => $movement['label'] ?? 'Movimientos asignados',
+};
+$passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(current_operator_id()) : [];
+?>
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <base href="<?= e(app_url('/')) ?>">
+    <link rel="icon" href="assets/favicon.ico?v=20261119" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=20261119">
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261119">
+    <title><?= e($pageTitle) ?> · Sistema 14</title>
+    <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
+    <link rel="stylesheet" href="assets/theme.css">
+    <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Saltar al contenido</a>
+<aside class="sidebar" id="s14-sidebar">
+    <div class="sidebar-brand-row">
+        <a class="brand" href="./" aria-label="Ir a Movimientos asignados"><img src="assets/logo-s14.png" alt="Sistema 14"></a>
+        <button class="mobile-menu-toggle" type="button" aria-controls="s14-sidebar" aria-expanded="false" aria-label="Abrir menú principal">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+    </div>
+    <nav class="main-nav">
+        <details class="catalog-menu movement-menu" <?= $movement ? 'open' : '' ?>>
+            <summary>
+                <span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14m0 0-3-3m3 3-3 3M20 16H6m0 0 3 3m-3-3 3-3"/></svg></span> Movimientos</span>
+                <span class="chevron"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></span>
+            </summary>
+            <div class="catalog-links">
+                <?php foreach ($movements as $navKey => $item): ?>
+                    <a class="<?= $movementKey === $navKey ? 'active' : '' ?>" href="?movement=<?= e($navKey) ?>">
+                        <span></span><?= e($item['label']) ?>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </details>
+        <details class="catalog-menu" <?= $invoiceModule || $complementModule ? 'open' : '' ?>>
+            <summary><span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h10l3 3v15H6V3Zm10 0v4h4M9 11h6m-6 4h6m-6 4h4"/></svg></span> Facturación</span><span class="chevron"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></span></summary>
+            <div class="catalog-links">
+                <a class="<?= $invoiceView === 'list' ? 'active' : '' ?>" href="?invoice=list"><span></span>Facturas</a>
+                <a class="<?= $complementModule ? 'active' : '' ?>" href="?complement=list"><span></span>Complementos de pago</a>
+            </div>
+        </details>
+    </nav>
+    <?php $signedUser = current_user(); ?>
+    <div class="session-user">
+        <span class="session-avatar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></svg></span>
+        <div class="session-copy"><span><?= e($signedUser['name'] ?? '') ?></span><small><?= e($signedUser['type'] ?? '') ?></small></div>
+        <a class="session-security-link <?= $securityModule ? 'active' : '' ?>" href="?security=passkeys">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="3"/><path d="M10.5 13 20 3m-3 3 2 2m-5 1 2 2"/></svg>
+            Seguridad
+        </a>
+        <form method="post" action="?auth=logout">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <button type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5m4-3 4-4-4-4m4 4H9"/></svg>Cerrar sesión</button>
+        </form>
+    </div>
+    <p class="phase">Sistema 14 · PHP <?= e(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION) ?></p>
+</aside>
+
+<main id="main-content">
+    <header class="topbar">
+        <div class="topbar-copy">
+            <p class="eyebrow"><?= $securityModule ? 'Seguridad de la cuenta' : ($movement ? 'Operación' : 'Facturación CFDI') ?></p>
+            <h1><?= e($pageTitle) ?></h1>
+            <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
+        </div>
+        <div class="topbar-actions">
+            <button type="button" class="global-search-trigger" data-global-search-open aria-haspopup="dialog" aria-controls="global-search-dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+                <span>Buscar</span><kbd>Ctrl K</kbd>
+            </button>
+            <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
+                <a class="button primary" href="?invoice=create">+ Nueva factura</a>
+            <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
+                <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
+            <?php endif; ?>
+        </div>
+    </header>
+
+    <div class="global-search-backdrop" data-global-search-backdrop hidden>
+        <section class="global-search-dialog" id="global-search-dialog" role="dialog" aria-modal="true" aria-labelledby="global-search-title" aria-describedby="global-search-help">
+            <header class="global-search-header">
+                <span class="global-search-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></span>
+                <div><h2 id="global-search-title">Búsqueda general</h2><p id="global-search-help">Busca movimientos, facturas y complementos de tu cartera.</p></div>
+                <button type="button" class="global-search-close" data-global-search-close aria-label="Cerrar búsqueda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            </header>
+            <form class="global-search-form" data-global-search-form role="search">
+                <label class="sr-only" for="global-search-input">Buscar por ID, descripción, monto, folio, UUID o referencia</label>
+                <span class="global-search-input-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></span>
+                <input id="global-search-input" type="search" name="q" minlength="2" maxlength="120" autocomplete="off" spellcheck="false" placeholder="ID, descripción, monto, folio, UUID o referencia…" aria-describedby="global-search-status">
+                <kbd>Esc</kbd>
+            </form>
+            <div class="global-search-status" id="global-search-status" data-global-search-status role="status" aria-live="polite">Escribe al menos 2 caracteres para buscar.</div>
+            <div class="global-search-results" data-global-search-results></div>
+        </section>
+    </div>
+
+    <?php if ($flash): ?>
+        <div class="toast-stack" aria-live="polite">
+            <div class="glass-toast <?= e($flash['type']) ?>" data-auto-dismiss>
+                <span class="toast-icon"><?= $flash['type'] === 'success' ? '✓' : '!' ?></span>
+                <div><strong><?= $flash['type'] === 'success' ? 'Operación completada' : 'No se pudo completar' ?></strong><p><?= e($flash['message']) ?></p></div>
+                <button type="button" class="toast-close" aria-label="Cerrar notificación">×</button>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($securityModule): ?>
+        <?php require APP_ROOT . '/views/passkeys.php'; ?>
+    <?php elseif ($complementModule): ?>
+        <?php require APP_ROOT . '/views/complementos.php'; ?>
+    <?php elseif ($invoiceModule): ?>
+        <?php require APP_ROOT . '/views/facturas.php'; ?>
+    <?php elseif ($movement): ?>
+        <?php require APP_ROOT . '/views/movimientos.php'; ?>
+    <?php endif; ?>
+</main>
+
+<div class="glass-modal-backdrop" id="confirmationModal" hidden>
+    <section class="glass-modal" role="dialog" aria-modal="true" aria-labelledby="confirmationTitle" aria-describedby="confirmationMessage">
+        <div class="glass-modal-icon">?</div>
+        <div class="glass-modal-copy">
+            <p class="eyebrow">Confirmación requerida</p>
+            <h2 id="confirmationTitle">Confirmar operación</h2>
+            <p id="confirmationMessage"></p>
+        </div>
+        <div class="commission-preview" id="confirmationDetails" hidden></div>
+        <div class="glass-modal-actions">
+            <button type="button" class="button" id="confirmationCancel">Cancelar</button>
+            <button type="button" class="button primary" id="confirmationAccept">Confirmar</button>
+        </div>
+    </section>
+</div>
+
+<div class="system-loader" id="systemLoader" role="status" aria-live="polite" aria-busy="true" hidden>
+    <div class="system-loader-card">
+        <span class="system-loader-emblem" aria-hidden="true"><img src="assets/logo-s14.png" alt=""></span>
+        <div class="system-loader-copy"><strong id="systemLoaderTitle">Cargando módulo</strong><p id="systemLoaderMessage">Preparando la información solicitada…</p></div>
+        <span class="system-loader-progress" aria-hidden="true"></span>
+    </div>
+</div>
+
+<div class="record-context-menu" id="recordContextMenu" role="menu" aria-label="Acciones del registro" hidden></div>
+
+<div class="glass-modal-backdrop invoice-email-modal" id="invoiceEmailModal" hidden>
+    <section class="glass-modal invoice-email-dialog" role="dialog" aria-modal="true" aria-labelledby="invoiceEmailTitle" aria-describedby="invoiceEmailDescription">
+        <div class="glass-modal-icon invoice-email-icon" aria-hidden="true">@</div>
+        <div class="glass-modal-copy">
+            <p class="eyebrow">Mailchimp Transactional</p>
+            <h2 id="invoiceEmailTitle">Enviar factura por correo</h2>
+            <p id="invoiceEmailDescription">Se adjuntará el PDF generado por Sistema 14 y el XML cuando esté disponible.</p>
+        </div>
+        <form id="invoiceEmailForm" class="invoice-email-form" data-endpoint="?invoice_email=1">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="invoice_id" id="invoiceEmailInvoiceId" value="">
+            <div class="invoice-email-document"><span>Factura seleccionada</span><strong id="invoiceEmailFolio">—</strong></div>
+            <label class="field"><span>Correo destinatario *</span><input type="email" name="email" id="invoiceEmailRecipient" maxlength="100" autocomplete="email" placeholder="cliente@empresa.com" required></label>
+            <div class="invoice-email-sender"><span>Remitente</span><strong>no-reply@sistema14.org</strong></div>
+            <div class="invoice-email-result" id="invoiceEmailResult" role="status" aria-live="polite" hidden></div>
+            <div class="glass-modal-actions">
+                <button type="button" class="button" id="invoiceEmailCancel">Cancelar</button>
+                <button type="submit" class="button primary" id="invoiceEmailSend"><span>Enviar factura</span></button>
+            </div>
+        </form>
+    </section>
+</div>
+
+<div class="glass-modal-backdrop invoice-email-modal" id="complementEmailModal" hidden>
+    <section class="glass-modal invoice-email-dialog" role="dialog" aria-modal="true" aria-labelledby="complementEmailTitle" aria-describedby="complementEmailDescription">
+        <div class="glass-modal-icon invoice-email-icon" aria-hidden="true">@</div>
+        <div class="glass-modal-copy">
+            <p class="eyebrow">Mailchimp Transactional</p>
+            <h2 id="complementEmailTitle">Enviar complemento por correo</h2>
+            <p id="complementEmailDescription">Se adjuntarán el PDF generado por Sistema 14 y el XML timbrado.</p>
+        </div>
+        <form id="complementEmailForm" class="invoice-email-form" data-endpoint="?complement_email=1">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="complement_id" id="complementEmailComplementId" value="">
+            <div class="invoice-email-document"><span>Complemento seleccionado</span><strong id="complementEmailFolio">—</strong></div>
+            <label class="field"><span>Correo destinatario *</span><input type="email" name="email" id="complementEmailRecipient" maxlength="100" autocomplete="email" placeholder="destinatario@empresa.com" required></label>
+            <div class="invoice-email-sender"><span>Remitente</span><strong>no-reply@sistema14.org</strong></div>
+            <div class="invoice-email-result" id="complementEmailResult" role="status" aria-live="polite" hidden></div>
+            <div class="glass-modal-actions">
+                <button type="button" class="button" id="complementEmailCancel">Cancelar</button>
+                <button type="submit" class="button primary" id="complementEmailSend"><span>Enviar complemento</span></button>
+            </div>
+        </form>
+    </section>
+</div>
+<script src="assets/date-display.js"></script>
+<script src="assets/ui-motion.js"></script>
+<script src="assets/movement-highlights.js"></script>
+<script src="assets/global-search.js"></script>
+<script src="assets/searchable-select.js"></script>
+<script src="assets/portal.js"></script>
+<?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
+</body>
+</html>
