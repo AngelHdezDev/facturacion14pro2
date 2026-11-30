@@ -78,7 +78,7 @@ function env_value(string $key, ?string $default = null): string
 function portal_base_path(): string
 {
     $script = str_replace(chr(92), '/', (string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
-    $directory = trim(dirname($script), '/.');
+    $directory = trim(str_replace(chr(92), '/', dirname($script)), '/.');
     if ($directory === '') {
         return '/';
     }

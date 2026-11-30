@@ -129,7 +129,7 @@ function handle_webauthn_endpoint(string $action): never
                     throw new RuntimeException('La cuenta asociada ya no puede iniciar sesión.');
                 }
                 auth_rate_limiter()->clear($loginLimiterIdentity, $ip);
-                $redirect = auth_establish_session($user, 'passkey');
+                $redirect = app_url(auth_establish_session($user, 'passkey'));
                 webauthn_json_response(['ok' => true, 'redirect' => $redirect]);
 
             case 'register-options':

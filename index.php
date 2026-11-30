@@ -508,9 +508,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <base href="<?= e(app_url('/')) ?>">
-    <link rel="icon" href="assets/favicon.ico?v=20261119" sizes="any">
-    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=20261119">
-    <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261119">
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-facturacion14.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon-facturacion14.png">
     <title><?= e($pageTitle) ?> · Sistema 14</title>
     <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
     <link rel="stylesheet" href="assets/theme.css">
@@ -520,7 +519,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <a class="skip-link" href="#main-content">Saltar al contenido</a>
 <aside class="sidebar" id="s14-sidebar">
     <div class="sidebar-brand-row">
-        <a class="brand" href="./" aria-label="Ir a Movimientos asignados"><img src="assets/logo-s14.png" alt="Sistema 14"></a>
+        <a class="brand" href="./" aria-label="Ir a Movimientos asignados"><img src="assets/logo-facturacion14.png" alt="Facturación14"></a>
         <button class="mobile-menu-toggle" type="button" aria-controls="s14-sidebar" aria-expanded="false" aria-label="Abrir menú principal">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
@@ -560,7 +559,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <button type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5m4-3 4-4-4-4m4 4H9"/></svg>Cerrar sesión</button>
         </form>
     </div>
-    <p class="phase">Sistema 14 · PHP <?= e(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION) ?></p>
+    <p class="phase">Facturación14 · PHP <?= e(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION) ?></p>
 </aside>
 
 <main id="main-content">
@@ -640,7 +639,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 
 <div class="system-loader" id="systemLoader" role="status" aria-live="polite" aria-busy="true" hidden>
     <div class="system-loader-card">
-        <span class="system-loader-emblem" aria-hidden="true"><img src="assets/logo-s14.png" alt=""></span>
+        <span class="system-loader-emblem" aria-hidden="true"><img src="assets/logo-facturacion14.png" alt=""></span>
         <div class="system-loader-copy"><strong id="systemLoaderTitle">Cargando módulo</strong><p id="systemLoaderMessage">Preparando la información solicitada…</p></div>
         <span class="system-loader-progress" aria-hidden="true"></span>
     </div>

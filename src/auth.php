@@ -349,7 +349,7 @@ function auth_establish_session(array $user, string $method): string
 
     $returnTo = (string) ($_SESSION['auth_return_to'] ?? '');
     unset($_SESSION['auth_return_to']);
-    return str_starts_with($returnTo, '?') ? app_url($returnTo) : app_url('/');
+    return str_starts_with($returnTo, '?') ? $returnTo : './';
 }
 
 function auth_complete(array $user, string $method = 'password'): never
