@@ -10,7 +10,7 @@ final class Movements
     {
         return [
             'asignados' => [
-                'label' => 'Movimientos asignados',
+                'label' => 'Movimientos sin asignar',
                 'description' => 'Movimientos con cartera asignada. Al desasignar se revierten sus comisiones.',
                 'action' => 'unassign',
                 'columns' => self::baseColumns(true, false),

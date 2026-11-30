@@ -53,7 +53,7 @@ final class ClientPortalAccess
     {
         $movements = array_intersect_key(Movements::all(), ['asignados' => true, 'cartera' => true]);
         unset($movements['asignados']['action']);
-        $movements['asignados']['description'] = 'Consulta los movimientos asignados a tu cartera.';
+        $movements['asignados']['description'] = 'Consulta los movimientos de tu cartera y filtra los que no tienen un documento asociado.';
         $movements['cartera']['label'] = 'Mi cartera';
         return $movements;
     }

@@ -21,7 +21,7 @@
             'deposit' => 'Depósitos',
             'withdrawal' => 'Retiros',
         ];
-        $requestedDocumentFilters = $_GET['doc_filter'] ?? [];
+        $requestedDocumentFilters = $_GET['doc_filter'] ?? ['none'];
         $requestedDocumentFilters = is_array($requestedDocumentFilters)
             ? $requestedDocumentFilters
             : [$requestedDocumentFilters];
@@ -115,7 +115,7 @@
             'movement' => $movementKey,
             'client' => $movementClient['id'] ?? null,
             'q' => $movementSearch ?: null,
-            'doc_filter' => $movementDocumentFilters ?: null,
+            'doc_filter' => $movementKey === 'asignados' ? ($movementDocumentFilters ?: '') : null,
             'movement_type' => $movementTypeFilter ?: null,
             'company_exclude' => $movementExcludedCompanies ?: null,
             'from' => $movementFrom ?: null,
@@ -147,6 +147,7 @@
                 <div><p class="eyebrow">Movimientos</p><h2><?= number_format((int) $movementResult['total']) ?> movimientos</h2><p class="panel-copy"><?= $movementListsAll ? 'Total de movimientos pendientes' : ($movementSupportsFullPagination ? 'Total de resultados encontrados' : 'Resultados de la página actual') ?></p></div>
                 <form method="get" class="search<?= $movementKey === 'asignados' ? ' movement-filter-toolbar' : '' ?>"<?= $movementHasVisibleSearch ? ' data-visible-movement-search' : '' ?><?= $movementListsAll ? ' data-local-movement-search' : '' ?>>
                     <input type="hidden" name="movement" value="<?= e($movementKey) ?>">
+                    <?php if ($movementKey === 'asignados'): ?><input type="hidden" name="doc_filter[]" value=""><?php endif; ?>
                     <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
                     <?php if ($movementKey === 'cartera'): ?><fieldset class="movement-date-type"><legend>Filtrar rango por</legend><div><label><input type="radio" name="date_type" value="bank" <?= $movementDateType === 'bank' ? 'checked' : '' ?>><span>Fecha de banco</span></label><label><input type="radio" name="date_type" value="assigned" <?= $movementDateType === 'assigned' ? 'checked' : '' ?>><span>Fecha de asignación</span></label></div></fieldset><label class="movement-date-filter"><span>Desde</span><input type="date" name="from" value="<?= e($movementFrom) ?>"></label><label class="movement-date-filter"><span>Hasta</span><input type="date" name="to" value="<?= e($movementTo) ?>"></label><?php endif; ?>

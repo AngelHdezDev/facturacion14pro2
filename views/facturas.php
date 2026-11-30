@@ -129,13 +129,24 @@
                         <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
                 </div>
-                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th><th>Timbrar</th><th>Estado fiscal / acciones</th></tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?><?php $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampInvoice = $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
+                <div class="table-wrap"><table class="movement-table invoice-table"><thead><tr>
+                    <th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th>
+                    <?php /* <th>Timbrar</th><th>Estado fiscal / acciones</th> */ ?>
+                </tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?>
+                <?php /* Preparación y menú contextual de las columnas ocultas.
+                <?php
+                $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== '';
+                $canStampInvoice = $clientPortal->canIssue((int) $row['company_id']); ?>
+                <tr data-record-row data-record-kind="invoice" data-record-id="<?= e($row['id']) ?>">
+                <?php */ ?>
+                <tr>
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?><?= $row['id_pago'] ? ' · Pago #' . e($row['id_pago']) : '' ?></span></td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="movement-cell-main" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
+                    <?php /* Columnas de timbrado y acciones fiscales.
                     <td class="document-stamp-cell"><?php if (!$invoiceStamped && $canStampInvoice): ?><form method="post" class="direct-stamp-form" data-confirm="¿Timbrar fiscalmente la factura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI." data-confirm-title="Timbrar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" class="button primary compact" aria-label="Timbrar factura #<?= e($row['id']) ?>">Timbrar</button></form><?php else: ?><span aria-label="<?= $invoiceStamped ? 'Factura ya timbrada' : 'Emisora sin autorización de timbrado' ?>">—</span><?php endif; ?></td>
                     <td><span class="movement-cell-main"><?= e($row['status'] ?: ($invoiceStamped ? 'Timbrada' : 'Pendiente')) ?></span><span class="movement-cell-secondary"><?= e($row['uuid'] ?: ($row['status_error'] ?: 'Sin UUID')) ?></span>
                         <div class="record-action-controls">
@@ -160,7 +171,8 @@
                             </div>
                         </div>
                     </td>
-                </tr><?php endforeach; ?><?php if ($invoiceResult['rows'] === []): ?><tr><td colspan="8" class="empty">No hay facturas para mostrar.</td></tr><?php endif; ?></tbody></table></div>
+                    <?php */ ?>
+                </tr><?php endforeach; ?><?php if ($invoiceResult['rows'] === []): ?><tr><td colspan="6" class="empty">No hay facturas para mostrar.</td></tr><?php endif; ?></tbody></table></div>
                 <div class="pagination"><span>Página <?= $invoiceResult['page'] ?><?= $invoiceResult['hasNext'] ? ' · Hay más resultados' : '' ?></span><div><?php if ($invoiceResult['page'] > 1): ?><a class="button" href="?<?= e(http_build_query($invoiceFilters + ['page'=>$invoiceResult['page']-1])) ?>">← Anterior</a><?php endif; ?><?php if ($invoiceResult['hasNext']): ?><a class="button" href="?<?= e(http_build_query($invoiceFilters + ['page'=>$invoiceResult['page']+1])) ?>">Siguiente →</a><?php endif; ?></div></div>
             </section>
         <?php endif; ?>

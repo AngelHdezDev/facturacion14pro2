@@ -498,7 +498,7 @@ $pageTitle = match (true) {
     $complementView === 'create' => 'Nuevo complemento de pago',
     $complementView === 'detail' => 'Facturas asociadas al complemento',
     $complementModule => 'Complementos de pago',
-    default => $movement['label'] ?? 'Movimientos asignados',
+    default => $movement['label'] ?? $movements['asignados']['label'],
 };
 $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(current_operator_id()) : [];
 ?>
@@ -519,7 +519,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <a class="skip-link" href="#main-content">Saltar al contenido</a>
 <aside class="sidebar" id="s14-sidebar">
     <div class="sidebar-brand-row">
-        <a class="brand" href="./" aria-label="Ir a Movimientos asignados"><img src="assets/logo-facturacion14.png" alt="Facturación14"></a>
+        <a class="brand" href="./" aria-label="<?= e('Ir a ' . $movements['asignados']['label']) ?>"><img src="assets/logo-facturacion14.png" alt="Facturación14"></a>
         <button class="mobile-menu-toggle" type="button" aria-controls="s14-sidebar" aria-expanded="false" aria-label="Abrir menú principal">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
