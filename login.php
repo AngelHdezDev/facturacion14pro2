@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon-facturacion14.png">
     <title>Acceso · Sistema 14</title>
     <link rel="stylesheet" href="assets/theme.css">
-    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/app.css?v=<?= e(filemtime(APP_ROOT . '/assets/app.css')) ?>">
 </head>
 <body class="login-page">
 <main class="login-shell">

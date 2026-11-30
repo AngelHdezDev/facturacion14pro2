@@ -1773,22 +1773,6 @@
     });
 })();
 (() => {
-    const sidebar = document.getElementById('s14-sidebar');
-    const menuToggle = document.querySelector('.mobile-menu-toggle');
-    if (sidebar && menuToggle) {
-        const setMenuState = (open) => {
-            sidebar.classList.toggle('is-open', open);
-            menuToggle.setAttribute('aria-expanded', String(open));
-            menuToggle.setAttribute('aria-label', open ? 'Cerrar menú principal' : 'Abrir menú principal');
-            document.body.classList.toggle('has-mobile-menu', open);
-        };
-        menuToggle.addEventListener('click', () => setMenuState(!sidebar.classList.contains('is-open')));
-        sidebar.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => setMenuState(false)));
-        window.addEventListener('resize', () => {
-            if (window.innerWidth > 850) setMenuState(false);
-        }, {passive: true});
-    }
-
     const movementTypeFilter = document.querySelector('[data-movement-type-filter]');
     const documentSwitches = Array.from(document.querySelectorAll('[data-document-switch]'));
     const syncDocumentFiltersWithMovementType = () => {

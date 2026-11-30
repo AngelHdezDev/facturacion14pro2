@@ -15,6 +15,7 @@ use App\LocalComplementStampService;
 use App\XlsxExportService;
 
 const APP_ROOT = __DIR__ . '/..';
+const PORTAL_HOME = '?invoice=list';
 
 function load_env(string $path): void
 {

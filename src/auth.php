@@ -347,9 +347,8 @@ function auth_establish_session(array $user, string $method): string
         'two_factor_used' => $method === 'totp',
     ], $user, (string) $user['email'], $method);
 
-    $returnTo = (string) ($_SESSION['auth_return_to'] ?? '');
     unset($_SESSION['auth_return_to']);
-    return str_starts_with($returnTo, '?') ? $returnTo : './';
+    return PORTAL_HOME;
 }
 
 function auth_complete(array $user, string $method = 'password'): never
@@ -392,14 +391,9 @@ function handle_authentication(): void
             redirect('?auth=login');
         }
         if ($authRoute !== '') {
-            redirect('./');
+            redirect(PORTAL_HOME);
         }
         return;
-    }
-
-    if ($_SERVER['REQUEST_METHOD'] === 'GET' && $authRoute === '') {
-        $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
-        $_SESSION['auth_return_to'] = $query !== '' ? '?' . $query : './';
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && $authRoute === 'login') {

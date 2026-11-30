@@ -19,7 +19,7 @@ if ($clientPortal === null) {
     exit('El portal está disponible para cuentas de cliente.');
 }
 if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    redirect('?movement=asignados');
+    redirect(PORTAL_HOME);
 }
 if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
     || ($clientPortal->walletId <= 0 && ($_GET['security'] ?? '') !== 'passkeys')) {
@@ -513,73 +513,29 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <title><?= e($pageTitle) ?> · Sistema 14</title>
     <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
     <link rel="stylesheet" href="assets/theme.css">
-    <link rel="stylesheet" href="assets/app.css">
+    <link rel="stylesheet" href="assets/app.css?v=<?= e(filemtime(APP_ROOT . '/assets/app.css')) ?>">
 </head>
-<body>
+<body class="portal-page">
 <a class="skip-link" href="#main-content">Saltar al contenido</a>
-<aside class="sidebar" id="s14-sidebar">
-    <div class="sidebar-brand-row">
-        <a class="brand" href="./" aria-label="<?= e('Ir a ' . $movements['asignados']['label']) ?>"><img src="assets/logo-facturacion14.png" alt="Facturación14"></a>
-        <button class="mobile-menu-toggle" type="button" aria-controls="s14-sidebar" aria-expanded="false" aria-label="Abrir menú principal">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-        </button>
-    </div>
-    <nav class="main-nav">
-        <details class="catalog-menu movement-menu" <?= $movement ? 'open' : '' ?>>
-            <summary>
-                <span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14m0 0-3-3m3 3-3 3M20 16H6m0 0 3 3m-3-3 3-3"/></svg></span> Movimientos</span>
-                <span class="chevron"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></span>
-            </summary>
-            <div class="catalog-links">
-                <?php foreach ($movements as $navKey => $item): ?>
-                    <a class="<?= $movementKey === $navKey ? 'active' : '' ?>" href="?movement=<?= e($navKey) ?>">
-                        <span></span><?= e($item['label']) ?>
-                    </a>
-                <?php endforeach; ?>
-            </div>
-        </details>
-        <details class="catalog-menu" <?= $invoiceModule || $complementModule ? 'open' : '' ?>>
-            <summary><span><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h10l3 3v15H6V3Zm10 0v4h4M9 11h6m-6 4h6m-6 4h4"/></svg></span> Facturación</span><span class="chevron"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></span></summary>
-            <div class="catalog-links">
-                <a class="<?= $invoiceView === 'list' ? 'active' : '' ?>" href="?invoice=list"><span></span>Facturas</a>
-                <a class="<?= $complementModule ? 'active' : '' ?>" href="?complement=list"><span></span>Complementos de pago</a>
-            </div>
-        </details>
-    </nav>
-    <?php $signedUser = current_user(); ?>
-    <div class="session-user">
-        <span class="session-avatar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></svg></span>
-        <div class="session-copy"><span><?= e($signedUser['name'] ?? '') ?></span><small><?= e($signedUser['type'] ?? '') ?></small></div>
-        <a class="session-security-link <?= $securityModule ? 'active' : '' ?>" href="?security=passkeys">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="3"/><path d="M10.5 13 20 3m-3 3 2 2m-5 1 2 2"/></svg>
-            Seguridad
-        </a>
-        <form method="post" action="?auth=logout">
-            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-            <button type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5m4-3 4-4-4-4m4 4H9"/></svg>Cerrar sesión</button>
-        </form>
-    </div>
-    <p class="phase">Facturación14 · PHP <?= e(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION) ?></p>
-</aside>
+<?php require APP_ROOT . '/views/portal-header.php'; ?>
 
 <main id="main-content">
-    <header class="topbar">
+    <header class="topbar portal-module-header">
         <div class="topbar-copy">
-            <p class="eyebrow"><?= $securityModule ? 'Seguridad de la cuenta' : ($movement ? 'Operación' : 'Facturación CFDI') ?></p>
+            <p class="eyebrow"><?= $securityModule ? 'Seguridad de la cuenta' : ($movement ? 'Operación' : ($invoiceView === 'list' ? 'Facturas / CFDI emitidos' : 'Facturación CFDI')) ?></p>
             <h1><?= e($pageTitle) ?></h1>
             <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
         </div>
-        <div class="topbar-actions">
-            <button type="button" class="global-search-trigger" data-global-search-open aria-haspopup="dialog" aria-controls="global-search-dialog">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-                <span>Buscar</span><kbd>Ctrl K</kbd>
-            </button>
+        <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
+            <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
+            <?php if ($complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
+            <?php if ($movementKey !== 'asignados'): ?><a class="button" href="?movement=asignados"><?= $invoiceView === 'list' && $canIssueFiscalDocuments ? 'Facturar desde movimiento' : e($movements['asignados']['label']) ?></a><?php endif; ?>
             <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                 <a class="button primary" href="?invoice=create">+ Nueva factura</a>
             <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
                 <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
             <?php endif; ?>
-        </div>
+        </nav>
     </header>
 
     <div class="global-search-backdrop" data-global-search-backdrop hidden>

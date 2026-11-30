@@ -1,0 +1,34 @@
+<?php
+$signedUser = current_user();
+$walletName = $clientPortal->walletId > 0 ? ($clientPortal->walletOptions()[0]['nombre'] ?? '') : '';
+?>
+<header class="portal-header">
+    <a class="portal-logo" href="<?= e(app_url(PORTAL_HOME)) ?>" aria-label="Ir a Facturas">
+        <img src="assets/logo-facturacion14.png" alt="Facturación14" width="48" height="48">
+    </a>
+    <div class="portal-header-tools">
+        <?php if ($walletName !== ''): ?>
+            <a class="portal-wallet" href="?movement=cartera" title="Mi cartera">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="5" y="6" width="14" height="14" rx="2"/><path d="M9 6V4h6v2m-6 5h6m-6 4h6"/></svg>
+                <span><?= e($walletName) ?></span>
+            </a>
+        <?php endif; ?>
+        <button type="button" class="portal-search" data-global-search-open aria-label="Búsqueda general (Ctrl K)" aria-haspopup="dialog" aria-controls="global-search-dialog">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+        </button>
+        <details class="portal-account">
+            <summary>
+                <span class="portal-avatar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></svg></span>
+                <span class="portal-account-name"><strong><?= e($signedUser['name'] ?? '') ?></strong><small><?= e($signedUser['type'] ?? '') ?></small></span>
+            </summary>
+            <div class="portal-account-menu">
+                <?php if ($clientPortal->walletId > 0): ?><a href="?movement=cartera">Mi cartera</a><?php endif; ?>
+                <a href="?security=passkeys">Seguridad</a>
+                <form method="post" action="?auth=logout">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <button type="submit">Cerrar sesión</button>
+                </form>
+            </div>
+        </details>
+    </div>
+</header>

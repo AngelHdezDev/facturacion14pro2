@@ -11077,6 +11077,243 @@ main::before {
     }
 }
 
+.portal-page {
+    background: #f3f5f6;
+}
+
+.portal-header {
+    position: relative;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 72px;
+    padding: 8px clamp(16px, 1.6vw, 30px);
+    border-bottom: 2px solid var(--color-primary);
+    background: var(--s14-sidebar);
+    box-shadow: var(--shadow-card);
+    color: #fff;
+}
+
+.portal-logo,
+.portal-header-tools,
+.portal-wallet,
+.portal-account summary {
+    display: flex;
+    align-items: center;
+}
+
+.portal-logo {
+    flex: none;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.portal-logo img {
+    display: block;
+    object-fit: contain;
+}
+
+.portal-header-tools {
+    min-width: 0;
+    gap: 14px;
+}
+
+.portal-header-tools svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.portal-wallet {
+    min-width: 0;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid rgba(245, 102, 0, 0.35);
+    border-radius: 9px;
+    background: rgba(245, 102, 0, 0.13);
+    color: #ffa361;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.portal-wallet span,
+.portal-account-name strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.portal-search,
+.portal-avatar {
+    display: grid;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+}
+
+.portal-search {
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.portal-search:hover {
+    background: var(--color-navigation-hover);
+}
+
+.portal-avatar {
+    background: rgba(245, 102, 0, 0.15);
+    color: #ffa361;
+}
+
+.portal-account {
+    position: relative;
+    min-width: 0;
+}
+
+.portal-account summary {
+    gap: 8px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.portal-account summary::-webkit-details-marker {
+    display: none;
+}
+
+.portal-account-name {
+    display: grid;
+    min-width: 0;
+    line-height: 1.3;
+}
+
+.portal-account-name strong {
+    max-width: 18ch;
+    font-size: 13px;
+}
+
+.portal-account-name small {
+    color: #d0c4bd;
+    font-size: 12px;
+}
+
+.portal-account-menu {
+    position: absolute;
+    top: calc(100% + 12px);
+    right: 0;
+    display: grid;
+    min-width: 170px;
+    padding: 6px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-panel);
+}
+
+.portal-account-menu a,
+.portal-account-menu button {
+    display: block;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.portal-account-menu a:hover,
+.portal-account-menu button:hover {
+    background: var(--color-primary-soft);
+}
+
+.portal-page #main-content {
+    max-width: none;
+    margin: 0;
+    padding: 24px clamp(16px, 1.6vw, 30px) 32px;
+}
+
+.portal-page #main-content::before {
+    display: none;
+}
+
+.portal-page .portal-module-header {
+    align-items: center;
+    gap: 16px;
+    min-height: 48px;
+    margin-bottom: 22px;
+}
+
+.portal-module-header .eyebrow {
+    color: #52677e;
+    font-size: 11px;
+    letter-spacing: 0.045em;
+}
+
+.portal-module-header .eyebrow::before {
+    display: none;
+}
+
+.portal-page .portal-module-header h1 {
+    color: #1c3049;
+    font-size: 19px;
+    letter-spacing: -0.02em;
+}
+
+.portal-module-actions > .button {
+    min-height: 38px;
+    padding: 8px 15px;
+    font-size: 13px;
+}
+
+.portal-module-actions > .button:not(.primary) {
+    border-color: transparent;
+    background: #e5e9ec;
+    color: #435a73;
+}
+
+.portal-module-actions > .button:not(.primary):hover {
+    background: #dbe2e8;
+}
+
+@media (max-width: 690px) {
+    .portal-page .portal-module-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .portal-module-actions {
+        justify-content: flex-start;
+    }
+
+    .portal-header-tools {
+        gap: 7px;
+    }
+
+    .portal-wallet {
+        max-width: 34vw;
+        padding-inline: 8px;
+    }
+
+    .portal-account-name strong {
+        max-width: 14ch;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     html {
         scroll-behavior: auto;
