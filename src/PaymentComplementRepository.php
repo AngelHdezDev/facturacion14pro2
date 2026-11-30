@@ -238,7 +238,7 @@ final class PaymentComplementRepository
         ];
     }
 
-    public function pendingInvoicesForPayment(int $paymentId, int $companyId, int $receiverId): array
+    public function pendingInvoicesForReceiver(int $clientId, int $companyId, int $receiverId, int $paymentId = 0): array
     {
         if ($companyId <= 0) {
             throw new RuntimeException('Selecciona una empresa emisora para consultar sus facturas pendientes.');
@@ -247,11 +247,15 @@ final class PaymentComplementRepository
             throw new RuntimeException('Selecciona una clave corta para consultar sus facturas pendientes.');
         }
 
-        $payment = $this->paymentPrefill($paymentId);
+        $this->portal?->assertWallet($clientId);
         $this->portal?->assertCompany($companyId);
         $this->assertReference('empresas', $companyId, 'empresa emisora');
-        $receiverRfc = $this->receiverRfcForClient((int) $payment['client_id'], $receiverId);
-        $movementAmount = (float) $payment['movement_amount'];
+        $receiverRfc = $this->receiverRfcForClient($clientId, $receiverId);
+        $payment = $paymentId > 0 ? $this->paymentPrefill($paymentId) : null;
+        if ($payment !== null && $payment['client_id'] !== $clientId) {
+            throw new RuntimeException('El movimiento no pertenece a la cartera seleccionada.');
+        }
+        $movementAmount = $payment['movement_amount'] ?? null;
         $scope = $this->portal?->scope('f.nombre') ?? '';
 
         $query = $this->pdo->prepare("SELECT f.id, f.uuid, f.serie, f.folio, f.total_iva,
@@ -275,13 +279,11 @@ final class PaymentComplementRepository
               AND f.metodo_pago = 2
               AND COALESCE(f.uuid, '') <> ''
               AND COALESCE(f.status, '') <> 'Cancelado'
-              AND (f.total_iva - COALESCE(rel.pagado, 0) > 0.005
-                   OR ABS(f.total_iva - :movement_amount) < 0.005)
+              AND f.total_iva - COALESCE(rel.pagado, 0) > 0.005
             ORDER BY f.fecha_timbrado ASC, f.id ASC");
         $query->execute([
             'company' => $companyId,
             'receiver_rfc' => $receiverRfc,
-            'movement_amount' => $movementAmount,
         ]);
         $invoices = $query->fetchAll();
         foreach ($invoices as &$invoice) {
@@ -292,14 +294,15 @@ final class PaymentComplementRepository
             $invoice['siguiente_parcialidad'] = (int) $invoice['siguiente_parcialidad'];
             $invoice['client_id'] = (int) $invoice['client_id'];
             $invoice['receiver_id'] = (int) $invoice['receiver_id'];
-            $invoice['matches_movement_amount'] = abs((float) $invoice['total_iva'] - $movementAmount) < 0.005;
+            $invoice['matches_movement_amount'] = $movementAmount !== null
+                && abs($invoice['total_iva'] - $movementAmount) < 0.005;
             $this->addTaxTreatment($invoice);
         }
         unset($invoice);
 
         return [
             'invoices' => $invoices,
-            'maximum' => (float) $payment['maximum'],
+            'maximum' => $payment['maximum'] ?? null,
         ];
     }
 

@@ -1365,7 +1365,7 @@
             const cell = document.createElement('td');
             cell.colSpan = 6;
             cell.className = 'pending-invoices-empty';
-            cell.textContent = 'No hay facturas PPD pendientes ni coincidencias por total para el RFC seleccionado.';
+            cell.textContent = 'No hay facturas PPD con saldo pendiente para el RFC y el emisor seleccionados.';
             row.appendChild(cell);
             pendingInvoicesBody.appendChild(row);
             return;
@@ -1445,10 +1445,10 @@
     };
 
     const loadPendingInvoices = async () => {
-        const paymentId = complementForm?.querySelector('[name="payment_id"]')?.value || '';
+        const paymentId = complementFromPayment ? complementForm.querySelector('[name="payment_id"]')?.value : '';
         const companyId = complementCompany?.value || '';
         const receiverId = complementReceiver?.value || '';
-        if (!paymentId || !companyId || !receiverId || !pendingInvoicesPanel || !pendingInvoicesBody) return;
+        if (!companyId || !complementClient?.value || !receiverId || !pendingInvoicesPanel || !pendingInvoicesBody) return;
 
         pendingInvoicesRequest?.abort();
         const request = new AbortController();
@@ -1456,21 +1456,23 @@
         pendingInvoicesPanel.hidden = false;
         pendingInvoicesPanel.setAttribute('aria-busy', 'true');
         pendingInvoicesStatus.textContent = 'Consultando facturas pendientes…';
+        pendingInvoicesSummary.textContent = '';
         pendingInvoicesBody.replaceChildren();
         try {
             const url = new URL(window.location.href);
             url.search = '';
             url.searchParams.set('complement', 'create');
             url.searchParams.set('data', 'pending_invoices');
-            url.searchParams.set('payment_id', paymentId);
+            if (paymentId) url.searchParams.set('payment_id', paymentId);
             url.searchParams.set('company_id', companyId);
             url.searchParams.set('receiver_id', receiverId);
             const response = await fetch(url, {headers: {'Accept': 'application/json'}, cache: 'no-store', signal: request.signal});
             const result = await response.json().catch(() => null);
             if (request.signal.aborted) return;
             if (!response.ok || !result?.ok) throw new Error(result?.message || 'No fue posible consultar las facturas pendientes.');
-            const updatedMaximum = Number(result.data.maximum);
-            if (Number.isFinite(updatedMaximum)) complementPaymentMaximum = Math.max(0, updatedMaximum);
+            if (complementFromPayment && typeof result.data.maximum === 'number') {
+                complementPaymentMaximum = Math.max(0, result.data.maximum);
+            }
             if (complementPaymentMaximumValue) complementPaymentMaximumValue.value = invoiceMoney.format(complementPaymentMaximum);
             renderPendingInvoices(Array.isArray(result.data.invoices) ? result.data.invoices : []);
             recalculateComplement();
@@ -1478,7 +1480,6 @@
         } catch (error) {
             if (request.signal.aborted) return;
             pendingInvoicesStatus.textContent = error instanceof Error ? error.message : 'No fue posible consultar las facturas pendientes.';
-            renderPendingInvoices([]);
         } finally {
             if (pendingInvoicesRequest === request) {
                 pendingInvoicesRequest = null;

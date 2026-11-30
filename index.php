@@ -275,10 +275,11 @@ if ($complementModule && isset($_GET['data'])) {
                 (string) ($_GET['uuid'] ?? ''),
                 (string) ($_GET['lookup_mode'] ?? '') === 'manual' ? (int) ($_GET['company_id'] ?? 0) : 0
             ),
-            'pending_invoices' => payment_complement_repository()->pendingInvoicesForPayment(
-                (int) ($_GET['payment_id'] ?? 0),
+            'pending_invoices' => payment_complement_repository()->pendingInvoicesForReceiver(
+                $clientPortal->walletId,
                 (int) ($_GET['company_id'] ?? 0),
-                (int) ($_GET['receiver_id'] ?? 0)
+                (int) ($_GET['receiver_id'] ?? 0),
+                (int) ($_GET['payment_id'] ?? 0)
             ),
             default => throw new RuntimeException('Consulta de complementos desconocida.'),
         };
@@ -653,7 +654,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/movement-highlights.js"></script>
 <script src="assets/global-search.js"></script>
 <script src="assets/searchable-select.js"></script>
-<script src="assets/portal.js"></script>
+<script src="assets/portal.js?v=<?= e(filemtime(APP_ROOT . '/assets/portal.js')) ?>"></script>
 <?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
 </body>
 </html>
