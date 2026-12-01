@@ -19,6 +19,41 @@ function auth_user_agent_hash(): string
     return hash_hmac('sha256', substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500), env_value('APP_KEY'));
 }
 
+function auth_company_cookie_name(int $userId): string
+{
+    $accountKey = hash_hmac('sha256', 'company-cookie:' . session_name() . ':' . $userId, env_value('APP_KEY'));
+    return 'portal_company_' . substr($accountKey, 0, 32);
+}
+
+function auth_company_cookie_value(int $userId, int $companyId): string
+{
+    $signature = hash_hmac('sha256', 'company-choice:' . $userId . ':' . $companyId, env_value('APP_KEY'));
+    return $companyId . '.' . $signature;
+}
+
+function auth_remembered_company(int $userId): ?int
+{
+    $value = $_COOKIE[auth_company_cookie_name($userId)] ?? null;
+    if (!is_string($value) || !preg_match('/^(\d+)\.[a-f0-9]{64}$/D', $value, $matches)) {
+        return null;
+    }
+    $companyId = filter_var($matches[1], FILTER_VALIDATE_INT);
+    return $companyId !== false && hash_equals(auth_company_cookie_value($userId, $companyId), $value)
+        ? $companyId : null;
+}
+
+function auth_remember_company(int $userId, int $companyId): void
+{
+    $name = auth_company_cookie_name($userId);
+    $value = auth_company_cookie_value($userId, $companyId);
+    $options = session_get_cookie_params();
+    unset($options['lifetime']);
+    $options['expires'] = time() + 365 * 86400;
+    if (setcookie($name, $value, $options)) {
+        $_COOKIE[$name] = $value;
+    }
+}
+
 function auth_idle_marker_name(): string
 {
     $sessionName = preg_replace('/[^a-zA-Z0-9_]/', '_', session_name()) ?: 's14_session';
@@ -230,7 +265,8 @@ function auth_forget_identity(): void
         $_SESSION['tipo_usuario'],
         $_SESSION['id_cliente_14'],
         $_SESSION['nombre'],
-        $_SESSION['webauthn_challenges']
+        $_SESSION['webauthn_challenges'],
+        $_SESSION['portal_company_id']
     );
 }
 
@@ -266,12 +302,21 @@ function auth_validate_session(): void
     $idleSeconds = $lastActivity > 0 ? max(0, $now - $lastActivity) : null;
     $idleExpired = $idleSeconds !== null && $idleSeconds > $idleLimit;
     $reasons = [];
-    if ((int) ($user['id'] ?? 0) <= 0) $reasons[] = 'identificador de usuario ausente';
-    if (!hash_equals((string) ($user['ua_hash'] ?? ''), auth_user_agent_hash())) $reasons[] = 'el navegador cambió durante la sesión';
+    $userId = (int) ($user['id'] ?? 0);
+    $sameBrowser = hash_equals((string) ($user['ua_hash'] ?? ''), auth_user_agent_hash());
+    if ($userId <= 0) $reasons[] = 'identificador de usuario ausente';
+    if (!$sameBrowser) $reasons[] = 'el navegador cambió durante la sesión';
     if ($lastActivity <= 0) $reasons[] = 'última actividad de sesión ausente';
     elseif ($idleExpired) $reasons[] = 'límite de inactividad excedido';
     if ($now - (int) ($user['authenticated_at'] ?? 0) > $absoluteLimit) $reasons[] = 'duración máxima de sesión excedida';
     $invalid = $reasons !== [];
+
+    // Conserva las selecciones que se hicieron antes de que existiera la cookie.
+    $sessionCompany = $_SESSION['portal_company_id'] ?? null;
+    if ($userId > 0 && $sameBrowser && is_int($sessionCompany) && $sessionCompany >= 0
+        && !isset($_COOKIE[auth_company_cookie_name($userId)])) {
+        auth_remember_company($userId, $sessionCompany);
+    }
 
     if ($invalid) {
         auth_log_event('session_invalidated', 'Sesión vencida', 'La sesión fue invalidada por seguridad.', [
@@ -348,7 +393,7 @@ function auth_establish_session(array $user, string $method): string
     ], $user, (string) $user['email'], $method);
 
     unset($_SESSION['auth_return_to']);
-    unset($_SESSION['portal_company_id']);
+    $_SESSION['portal_company_id'] = auth_remembered_company((int) $user['id']);
     return PORTAL_HOME;
 }
 

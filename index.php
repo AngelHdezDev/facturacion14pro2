@@ -50,6 +50,7 @@ if ($companyModule && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $clientPortal->assertCompany($companyId);
         }
         $_SESSION['portal_company_id'] = $companyId;
+        auth_remember_company(current_operator_id(), $companyId);
         redirect(PORTAL_HOME);
     } catch (RuntimeException $exception) {
         flash('error', $exception->getMessage());
