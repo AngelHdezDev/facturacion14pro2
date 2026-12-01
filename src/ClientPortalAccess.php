@@ -11,7 +11,12 @@ final class ClientPortalAccess
 {
     private ?array $companies = null;
 
-    public function __construct(private readonly PDO $pdo, private readonly int $userId, public readonly int $walletId)
+    public function __construct(
+        private readonly PDO $pdo,
+        private readonly int $userId,
+        public readonly int $walletId,
+        private readonly int $requestedCompanyId = 0
+    )
     {
     }
 
@@ -20,12 +25,12 @@ final class ClientPortalAccess
         return strtolower(trim($role)) === 'cliente';
     }
 
-    public static function load(PDO $pdo, int $userId): self
+    public static function load(PDO $pdo, int $userId, int $companyId = 0): self
     {
         $query = $pdo->prepare('SELECT c.id FROM usuarios u
             INNER JOIN clientes c ON c.id = u.cliente WHERE u.id = :user');
         $query->execute(['user' => $userId]);
-        return new self($pdo, $userId, (int) $query->fetchColumn());
+        return new self($pdo, $userId, (int) $query->fetchColumn(), $companyId);
     }
 
     public static function allowsRoute(array $query, string $method): bool
@@ -39,6 +44,7 @@ final class ClientPortalAccess
             'complement_email' => [['1'], ['POST'], ''],
             'global_search' => [['1'], ['GET'], 'q'],
             'security' => [['passkeys'], ['GET'], ''],
+            'company_context' => [['select'], ['GET', 'POST'], 'q'],
         ] as $route => [$values, $methods, $parameters]) {
             if (isset($query[$route])) {
                 return in_array($query[$route], $values, true)
@@ -61,13 +67,45 @@ final class ClientPortalAccess
     public function companies(): array
     {
         if ($this->companies === null) {
-            $query = $this->pdo->prepare('SELECT e.id, e.razon, e.rfc FROM empresas e
+            $query = $this->pdo->prepare('SELECT e.id, e.razon, e.rfc, cc.id AS receiver_id, cc.clave_corta
+                FROM empresas e
+                LEFT JOIN claves_cortas cc ON cc.id = (
+                    SELECT MIN(candidate.id) FROM claves_cortas candidate
+                    WHERE candidate.id_cliente = :wallet
+                      AND TRIM(COALESCE(e.rfc, "")) <> ""
+                      AND UPPER(TRIM(candidate.rfc)) = UPPER(TRIM(e.rfc))
+                )
                 WHERE EXISTS (SELECT 1 FROM cliente_empresa ce WHERE ce.id_usuario = :user AND ce.id_empresa = e.id)
-                ORDER BY e.razon');
-            $query->execute(['user' => $this->userId]);
+                ORDER BY e.razon, e.id');
+            $query->execute(['user' => $this->userId, 'wallet' => $this->walletId]);
             $this->companies = $query->fetchAll();
         }
         return $this->companies;
+    }
+
+    public function activeCompany(): ?array
+    {
+        if ($this->requestedCompanyId <= 0 || $this->walletId <= 0) {
+            return null;
+        }
+        foreach ($this->companies() as $company) {
+            if ((int) $company['id'] === $this->requestedCompanyId) {
+                return $company;
+            }
+        }
+        return null;
+    }
+
+    public function companiesInContext(): array
+    {
+        $company = $this->activeCompany();
+        return $company === null ? $this->companies() : [$company];
+    }
+
+    public function companyCondition(string $column): string
+    {
+        $companyIds = array_map('intval', array_column($this->companiesInContext(), 'id'));
+        return $companyIds === [] ? '1 = 0' : "{$column} IN (" . implode(', ', $companyIds) . ')';
     }
 
     public function walletOptions(): array
@@ -90,6 +128,15 @@ final class ClientPortalAccess
         }
     }
 
+    public function assertCompanyInContext(int $companyId): void
+    {
+        $this->assertCompany($companyId);
+        $active = $this->activeCompany();
+        if ($active !== null && (int) $active['id'] !== $companyId) {
+            throw new RuntimeException('La empresa no coincide con la seleccionada en el portal.');
+        }
+    }
+
     public function assertWallet(mixed $walletId): void
     {
         if ($this->walletId <= 0 || (string) $walletId !== (string) $this->walletId) {
@@ -97,10 +144,14 @@ final class ClientPortalAccess
         }
     }
 
-    public function scope(string $column): string
+    public function scope(string $column, ?string $companyColumn = null): string
     {
         // El ID se obtiene de la base de datos y se convierte a entero al cargar el usuario.
-        return $this->walletId > 0 ? " AND {$column} = '{$this->walletId}'" : ' AND 1 = 0';
+        if ($this->walletId <= 0) {
+            return ' AND 1 = 0';
+        }
+        $scope = " AND {$column} = '{$this->walletId}'";
+        return $companyColumn === null ? $scope : $scope . ' AND ' . $this->companyCondition($companyColumn);
     }
 
     public function visibleDocumentIds(string $kind, array $ids): array
@@ -113,7 +164,7 @@ final class ClientPortalAccess
         $visible = [];
         foreach (array_chunk($ids, 1000) as $batch) {
             $placeholders = implode(',', array_fill(0, count($batch), '?'));
-            $query = $this->pdo->prepare("SELECT id FROM {$table} WHERE id IN ({$placeholders})" . $this->scope('nombre'));
+            $query = $this->pdo->prepare("SELECT id FROM {$table} WHERE id IN ({$placeholders})" . $this->scope('nombre', 'razon'));
             $query->execute($batch);
             $visible += array_fill_keys($query->fetchAll(PDO::FETCH_COLUMN), true);
         }
@@ -123,11 +174,11 @@ final class ClientPortalAccess
     public function assertDocument(string $kind, int $id, bool $issuing = false): void
     {
         $table = $this->documentTable($kind);
-        $query = $this->pdo->prepare("SELECT razon FROM {$table} WHERE id = :id" . $this->scope('nombre'));
+        $query = $this->pdo->prepare("SELECT razon FROM {$table} WHERE id = :id" . $this->scope('nombre', 'razon'));
         $query->execute(['id' => $id]);
         $companyId = $query->fetchColumn();
         if ($companyId === false) {
-            throw new RuntimeException('El documento no está disponible para tu cartera.');
+            throw new RuntimeException('El documento no está disponible para tu cartera y empresa seleccionada.');
         }
         if ($issuing) {
             $this->assertCompany((int) $companyId);

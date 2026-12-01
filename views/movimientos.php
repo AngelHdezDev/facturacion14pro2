@@ -56,7 +56,7 @@
         if ($movementDocumentFilterForcesDeposits) {
             $movementTypeFilter = 'deposit';
         }
-        $movementCompanies = $movementKey === 'asignados'
+        $movementCompanies = $movementKey === 'asignados' && $clientPortal->activeCompany() === null
             ? movement_repository()->companiesForFilter()
             : [];
         $validMovementCompanyIds = array_map(

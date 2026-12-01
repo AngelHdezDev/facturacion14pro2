@@ -38,6 +38,25 @@ if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
     exit;
 }
 
+$companyModule = ($_GET['company_context'] ?? '') === 'select';
+if ($companyModule && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        verify_csrf();
+        $companyId = filter_var($_POST['company_id'] ?? '', FILTER_VALIDATE_INT);
+        if ($companyId === false || $companyId < 0) {
+            throw new RuntimeException('Selecciona una empresa válida.');
+        }
+        if ($companyId > 0) {
+            $clientPortal->assertCompany($companyId);
+        }
+        $_SESSION['portal_company_id'] = $companyId;
+        redirect(PORTAL_HOME);
+    } catch (RuntimeException $exception) {
+        flash('error', $exception->getMessage());
+        redirect('?company_context=select');
+    }
+}
+
 if (isset($_GET['global_search']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
     header('Content-Type: application/json; charset=UTF-8');
     $query = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 120);
@@ -492,6 +511,7 @@ if ($invoiceView === 'create' && isset($_GET['payment_id'])) {
     }
 }
 $pageTitle = match (true) {
+    $companyModule => 'Seleccionar empresa',
     $securityModule => 'Llaves de acceso',
     $invoiceView === 'create' => 'Crear factura',
     $invoiceView === 'complements' => 'Complementos asociados',
@@ -523,18 +543,22 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <main id="main-content">
     <header class="topbar portal-module-header">
         <div class="topbar-copy">
-            <p class="eyebrow"><?= $securityModule ? 'Seguridad de la cuenta' : ($movement ? 'Operación' : ($invoiceView === 'list' ? 'Facturas / CFDI emitidos' : 'Facturación CFDI')) ?></p>
+            <p class="eyebrow"><?php if ($companyModule): ?>Configuración / Empresa actual<?php elseif ($securityModule): ?>Seguridad de la cuenta<?php elseif ($movement): ?>Operación<?php else: ?><?= $invoiceView === 'list' ? 'Facturas / CFDI emitidos' : 'Facturación CFDI' ?><?php endif; ?></p>
             <h1><?= e($pageTitle) ?></h1>
             <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
         </div>
         <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
-            <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
-            <?php if ($complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
-            <?php if ($movementKey !== 'asignados'): ?><a class="button" href="?movement=asignados"><?= $invoiceView === 'list' && $canIssueFiscalDocuments ? 'Facturar desde movimiento' : e($movements['asignados']['label']) ?></a><?php endif; ?>
-            <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
-                <a class="button primary" href="?invoice=create">+ Nueva factura</a>
-            <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
-                <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
+            <?php if ($companyModule): ?>
+                <a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Volver a Facturas</a>
+            <?php else: ?>
+                <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
+                <?php if ($complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
+                <?php if ($movementKey !== 'asignados'): ?><a class="button" href="?movement=asignados"><?= $invoiceView === 'list' && $canIssueFiscalDocuments ? 'Facturar desde movimiento' : e($movements['asignados']['label']) ?></a><?php endif; ?>
+                <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
+                    <a class="button primary" href="?invoice=create">+ Nueva factura</a>
+                <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
+                    <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
+                <?php endif; ?>
             <?php endif; ?>
         </nav>
     </header>
@@ -567,7 +591,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         </div>
     <?php endif; ?>
 
-    <?php if ($securityModule): ?>
+    <?php if ($companyModule): ?>
+        <?php require APP_ROOT . '/views/seleccionar-empresa.php'; ?>
+    <?php elseif ($securityModule): ?>
         <?php require APP_ROOT . '/views/passkeys.php'; ?>
     <?php elseif ($complementModule): ?>
         <?php require APP_ROOT . '/views/complementos.php'; ?>

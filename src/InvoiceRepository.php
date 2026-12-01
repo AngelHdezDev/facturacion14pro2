@@ -31,7 +31,7 @@ final class InvoiceRepository
         bool $automaticOnly
     ): array {
         $where = 'WHERE f.razon <> 132';
-        $where .= $this->portal?->scope('f.nombre') ?? '';
+        $where .= $this->portal?->scope('f.nombre', 'f.razon') ?? '';
         if ($pendingStampOnly) {
             $where .= ' AND f.sello_sat IS NULL';
             if ($dateFrom < self::PENDING_STAMP_START_DATE) {
@@ -143,7 +143,7 @@ final class InvoiceRepository
     public function formData(): array
     {
         return [
-            'companies' => $this->portal?->companies() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll(),
+            'companies' => $this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll(),
             'clients' => $this->portal?->walletOptions() ?? $this->pdo->query('SELECT id, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre')->fetchAll(),
             'methods' => $this->pdo->query('SELECT id, clave, metodo_pago FROM metodos_pago ORDER BY id')->fetchAll(),
             'forms' => $this->pdo->query('SELECT id, clave, forma_pago FROM formas_pago ORDER BY clave')->fetchAll(),
@@ -157,7 +157,7 @@ final class InvoiceRepository
         if ($paymentId <= 0) {
             throw new RuntimeException('El movimiento seleccionado no es válido.');
         }
-        $scope = $this->portal?->scope('p.nombre') ?? '';
+        $scope = $this->portal?->scope('p.nombre', 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)') ?? '';
         $query = $this->pdo->prepare("SELECT p.id, p.monto, p.tipo_movimiento, p.id_factura, p.id_factura_res,
                 CAST(p.nombre AS UNSIGNED) AS client_id,
                 CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED) AS company_id,
@@ -210,7 +210,7 @@ final class InvoiceRepository
 
     public function concepts(int $companyId): array
     {
-        $this->portal?->assertCompany($companyId);
+        $this->portal?->assertCompanyInContext($companyId);
         $query = $this->pdo->prepare('SELECT id, concepto, clave_sat, clave_unidad_medida, aplica_iva, impuesto FROM conceptos WHERE razon = :company ORDER BY concepto');
         $query->execute(['company' => $companyId]);
         return $query->fetchAll();
@@ -230,7 +230,7 @@ final class InvoiceRepository
             INNER JOIN clientes c ON c.id = f.nombre
             INNER JOIN empresas e ON e.id = f.razon
             INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta
-            WHERE f.id = :id' . ($this->portal?->scope('f.nombre') ?? '') . ' LIMIT 1');
+            WHERE f.id = :id' . ($this->portal?->scope('f.nombre', 'f.razon') ?? '') . ' LIMIT 1');
         $invoiceQuery->execute(['id' => $invoiceId]);
         $invoice = $invoiceQuery->fetch();
         if (!$invoice || (int) $invoice['metodo_pago'] !== 2) {
@@ -242,7 +242,7 @@ final class InvoiceRepository
             fc.serie, fc.folio, fc.uuid, fc.status, fc.status_error
             FROM facturar_rel_complementos rel
             INNER JOIN facturas_complementos fc ON fc.id = rel.id_complemento
-            WHERE rel.id_factura = :invoice' . ($this->portal?->scope('fc.nombre') ?? '') . '
+            WHERE rel.id_factura = :invoice' . ($this->portal?->scope('fc.nombre', 'fc.razon') ?? '') . '
             ORDER BY rel.num_pago ASC, rel.id ASC');
         $relationsQuery->execute(['invoice' => $invoiceId]);
         $relations = $relationsQuery->fetchAll();
@@ -261,7 +261,7 @@ final class InvoiceRepository
         $companyId = (int) ($input['company_id'] ?? 0);
         $clientId = (int) ($input['client_id'] ?? 0);
         $this->portal?->assertWallet($clientId);
-        $this->portal?->assertCompany($companyId);
+        $this->portal?->assertCompanyInContext($companyId);
         $receiverId = (int) ($input['receiver_id'] ?? 0);
         $methodId = (int) ($input['method_id'] ?? 0);
         $formId = (int) ($input['form_id'] ?? 0);

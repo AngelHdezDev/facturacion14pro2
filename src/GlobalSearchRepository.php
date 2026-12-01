@@ -34,7 +34,7 @@ final class GlobalSearchRepository
     private function payments(string $term, int $operatorId, int $limit): array
     {
         $access = $this->hasRestrictedAccess($operatorId) ? '' : ' AND COALESCE(e.id, 0) <> ' . self::RESTRICTED_COMPANY;
-        $access .= $this->portal?->scope('p.nombre') ?? '';
+        $access .= $this->portal?->scope('p.nombre', 'e.id') ?? '';
         $numeric = self::numericValue($term);
         if ($numeric !== null && self::isDecimalAmount($term)) {
             $condition = 'p.monto = :numeric_amount';
@@ -60,7 +60,8 @@ final class GlobalSearchRepository
             COALESCE(e.razon, p.empresa, 'Sin empresa') AS empresa
             FROM pagos p
             LEFT JOIN clientes cl ON cl.id = CAST(p.nombre AS UNSIGNED)
-            LEFT JOIN empresas e ON e.id = CAST(p.empresa AS UNSIGNED)
+            LEFT JOIN captura ca ON ca.id = p.id_captura
+            LEFT JOIN empresas e ON e.id = CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)
             WHERE {$condition}{$access}
             ORDER BY (CAST(p.id AS CHAR) = :exact) DESC, p.id DESC LIMIT {$limit}");
         $query->execute($params);
@@ -89,7 +90,7 @@ final class GlobalSearchRepository
     private function invoices(string $term, int $operatorId, int $limit): array
     {
         $access = $this->hasRestrictedAccess($operatorId) ? '' : ' AND f.razon <> ' . self::RESTRICTED_COMPANY;
-        $access .= $this->portal?->scope('f.nombre') ?? '';
+        $access .= $this->portal?->scope('f.nombre', 'f.razon') ?? '';
         $numeric = self::numericValue($term);
         if ($numeric !== null && self::isDecimalAmount($term)) {
             $condition = 'f.total_iva = :numeric_amount';
@@ -149,7 +150,7 @@ final class GlobalSearchRepository
         }
 
         $placeholders = implode(',', array_fill(0, count($invoiceIds), '?'));
-        $scope = $this->portal?->scope('fc.nombre') ?? '';
+        $scope = $this->portal?->scope('fc.nombre', 'fc.razon') ?? '';
         $query = $this->pdo->prepare("SELECT rel.id_factura, rel.id_complemento, rel.monto,
                 rel.num_pago, rel.fecha_pago, fc.serie, fc.folio, fc.uuid, fc.status, fc.status_error
             FROM facturar_rel_complementos rel
@@ -183,7 +184,7 @@ final class GlobalSearchRepository
     private function complements(string $term, int $operatorId, int $limit): array
     {
         $access = $this->hasRestrictedAccess($operatorId) ? '' : ' AND fc.razon <> ' . self::RESTRICTED_COMPANY;
-        $access .= $this->portal?->scope('fc.nombre') ?? '';
+        $access .= $this->portal?->scope('fc.nombre', 'fc.razon') ?? '';
         $numeric = self::numericValue($term);
         if ($numeric !== null && self::isDecimalAmount($term)) {
             $condition = 'fc.total_factura = :numeric_amount';

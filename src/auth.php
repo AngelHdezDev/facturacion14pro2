@@ -348,6 +348,7 @@ function auth_establish_session(array $user, string $method): string
     ], $user, (string) $user['email'], $method);
 
     unset($_SESSION['auth_return_to']);
+    unset($_SESSION['portal_company_id']);
     return PORTAL_HOME;
 }
 

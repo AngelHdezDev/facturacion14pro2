@@ -34,7 +34,7 @@ final class PaymentComplementRepository
         $offset = ($page - 1) * $perPage;
         $limit = $perPage + 1;
         $where = ' WHERE 1 = 1';
-        $where .= $this->portal?->scope('fc.nombre') ?? '';
+        $where .= $this->portal?->scope('fc.nombre', 'fc.razon') ?? '';
         $params = [];
         if ($search !== '') {
             $textCondition = "CONCAT_WS(' ', CAST(fc.id AS CHAR), fc.uuid, c.nombre,
@@ -91,7 +91,7 @@ final class PaymentComplementRepository
     public function formData(): array
     {
         return [
-            'companies' => $this->portal?->companies() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll(),
+            'companies' => $this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll(),
             'clients' => $this->portal?->walletOptions() ?? $this->pdo->query('SELECT id, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre')->fetchAll(),
             'forms' => $this->pdo->query('SELECT id, clave, forma_pago FROM formas_pago WHERE clave <> 99 ORDER BY clave')->fetchAll(),
         ];
@@ -101,7 +101,7 @@ final class PaymentComplementRepository
     {
         $this->portal?->assertWallet($clientId);
         if ($companyId > 0) {
-            $this->portal?->assertCompany($companyId);
+            $this->portal?->assertCompanyInContext($companyId);
             $scope = $this->portal?->scope('f.nombre') ?? '';
             $query = $this->pdo->prepare(<<<SQL
                 SELECT cc.id, cc.clave_corta, cc.razon_social, cc.rfc, cc.cp, cc.regimen_fiscal,
@@ -151,7 +151,7 @@ final class PaymentComplementRepository
     public function invoiceByUuid(string $uuid, int $manualCompanyId = 0): ?array
     {
         if ($manualCompanyId > 0) {
-            $this->portal?->assertCompany($manualCompanyId);
+            $this->portal?->assertCompanyInContext($manualCompanyId);
         }
         $uuid = strtoupper(trim($uuid));
         if ($uuid === '') {
@@ -182,7 +182,7 @@ final class PaymentComplementRepository
             throw new RuntimeException('El movimiento seleccionado no es válido.');
         }
 
-        $scope = $this->portal?->scope('p.nombre') ?? '';
+        $scope = $this->portal?->scope('p.nombre', 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)') ?? '';
         $query = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, p.id_factura, p.id_factura_res,
                 ABS(p.monto) AS movement_amount,
                 CAST(p.nombre AS UNSIGNED) AS client_id,
@@ -248,7 +248,7 @@ final class PaymentComplementRepository
         }
 
         $this->portal?->assertWallet($clientId);
-        $this->portal?->assertCompany($companyId);
+        $this->portal?->assertCompanyInContext($companyId);
         $this->assertReference('empresas', $companyId, 'empresa emisora');
         $receiverRfc = $this->receiverRfcForClient($clientId, $receiverId);
         $payment = $paymentId > 0 ? $this->paymentPrefill($paymentId) : null;
@@ -319,7 +319,7 @@ final class PaymentComplementRepository
             INNER JOIN empresas e ON e.id = f.razon
             INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta
             LEFT JOIN facturar_rel_complementos rel ON rel.id_factura = f.id
-            WHERE ' . $condition . ($this->portal?->scope('f.nombre') ?? '') . '
+            WHERE ' . $condition . ($this->portal?->scope('f.nombre', 'f.razon') ?? '') . '
             GROUP BY f.id, f.uuid, f.serie, f.folio, f.total_iva, f.nombre, f.razon,
                 f.id_clave_corta, f.metodo_pago, c.nombre, e.razon, cc.clave_corta, cc.razon_social
             ORDER BY f.id DESC LIMIT 1');
@@ -345,7 +345,7 @@ final class PaymentComplementRepository
             LEFT JOIN empresas e ON e.id = fc.razon
             LEFT JOIN claves_cortas cc ON cc.id = fc.id_clave_corta
             LEFT JOIN formas_pago fp ON fp.id = fc.forma_pago
-            WHERE fc.id = :id' . ($this->portal?->scope('fc.nombre') ?? ''));
+            WHERE fc.id = :id' . ($this->portal?->scope('fc.nombre', 'fc.razon') ?? ''));
         $query->execute(['id' => $id]);
         $complement = $query->fetch();
         if (!$complement) {
@@ -372,7 +372,7 @@ final class PaymentComplementRepository
         $receiverId = (int) ($input['receiver_id'] ?? 0);
         $companyId = (int) ($input['company_id'] ?? 0);
         $this->portal?->assertWallet($clientId);
-        $this->portal?->assertCompany($companyId);
+        $this->portal?->assertCompanyInContext($companyId);
         $formId = (int) ($input['form_id'] ?? 0);
         $paymentId = (int) ($input['payment_id'] ?? 0);
         $paymentDate = trim((string) ($input['payment_date'] ?? ''));

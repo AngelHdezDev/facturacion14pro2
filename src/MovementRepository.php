@@ -115,6 +115,7 @@ final class MovementRepository
             $conditions[] = 'client_id = :client_id';
             $params['client_id'] = $clientId;
         }
+        $conditions[] = $this->portal->companyCondition('company_id');
         if ($excludedCompanyIds !== []) {
             $companyPlaceholders = [];
             foreach ($excludedCompanyIds as $index => $companyId) {
@@ -219,14 +220,15 @@ final class MovementRepository
 
     public function companiesForFilter(): array
     {
-        $walletId = $this->portal?->walletId;
-        $scope = $walletId === null ? '' : " AND EXISTS (
+        $walletId = $this->portal->walletId;
+        $companyCondition = $this->portal->companyCondition('e.id');
+        $scope = " AND EXISTS (
             SELECT 1 FROM pagos p LEFT JOIN captura c ON c.id = p.id_captura
             WHERE p.nombre = :wallet AND p.status = 'asignado' AND COALESCE(c.razon, p.empresa) = e.id
         )";
         $query = $this->pdo->prepare("SELECT e.id, e.razon FROM empresas e
-            WHERE e.comodin = 0 AND e.id <> 99{$scope} ORDER BY e.razon ASC, e.id ASC");
-        $query->execute($walletId === null ? [] : ['wallet' => $walletId]);
+            WHERE e.comodin = 0 AND e.id <> 99 AND {$companyCondition}{$scope} ORDER BY e.razon ASC, e.id ASC");
+        $query->execute(['wallet' => $walletId]);
         return $query->fetchAll();
     }
 

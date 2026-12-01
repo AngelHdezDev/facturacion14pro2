@@ -11151,6 +11151,40 @@ main::before {
     white-space: nowrap;
 }
 
+.portal-company-panel .search {
+    width: 100%;
+}
+
+.portal-company-panel input[type="search"] {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.portal-company-table {
+    min-width: 660px;
+}
+
+.portal-company-table tbody th {
+    color: var(--color-text);
+    text-align: left;
+}
+
+.portal-company-name {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+}
+
+.portal-company-name:hover {
+    color: var(--color-primary-dark);
+    text-decoration: underline;
+}
+
 .portal-search,
 .portal-avatar {
     display: grid;

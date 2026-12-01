@@ -200,7 +200,7 @@ function client_portal_access(): ?ClientPortalAccess
         return null;
     }
     static $access;
-    return $access ??= ClientPortalAccess::load(db(), current_operator_id());
+    return $access ??= ClientPortalAccess::load(db(), current_operator_id(), (int) ($_SESSION['portal_company_id'] ?? 0));
 }
 
 function invoice_repository(): InvoiceRepository
