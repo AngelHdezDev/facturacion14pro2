@@ -133,25 +133,25 @@ final class ClientPortalAccess
         return $query->fetchAll();
     }
 
-    public function invoiceReceiverCompanies(int $issuerId): array
+    /** @return list<string>|null RFC permitidos para un emisor externo. Un emisor propio usa toda la cartera. */
+    public function invoiceReceiverRfcFilter(int $issuerId): ?array
     {
         $this->assertCompanyInContext($issuerId);
-        $query = $this->pdo->prepare("SELECT DISTINCT e.id, e.razon, UPPER(TRIM(COALESCE(e.rfc, ''))) AS rfc, ce.tipo_rel
+        $query = $this->pdo->prepare("SELECT DISTINCT e.id, UPPER(TRIM(COALESCE(e.rfc, ''))) AS rfc, ce.tipo_rel
             FROM cliente_empresa ce
             INNER JOIN empresas e ON e.id = ce.id_empresa
-            WHERE ce.id_usuario = :user AND ce.tipo_rel IN (1, 2)
-            ORDER BY e.razon, e.id");
+            WHERE ce.id_usuario = :user AND ce.tipo_rel IN (1, 2)");
         $query->execute(['user' => $this->userId]);
         $companies = $query->fetchAll();
         foreach ($companies as $company) {
             if ((int) $company['id'] === $issuerId && (int) $company['tipo_rel'] === 1) {
-                return [
-                    'companies' => $companies,
-                    'use_provider_profiles' => true,
-                ];
+                return null;
             }
         }
-        return ['companies' => $companies, 'use_provider_profiles' => false];
+        return array_values(array_unique(array_filter(
+            array_column($companies, 'rfc'),
+            static fn (string $rfc): bool => $rfc !== ''
+        )));
     }
 
     public function canIssue(int $companyId): bool
