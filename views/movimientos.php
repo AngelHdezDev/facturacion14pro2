@@ -301,12 +301,11 @@
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0
                             && !$movementClientHasPendingInvoices;
-                        $hasBankCapture = $movementKey === 'asignados'
-                            && (int) ($row['bank_capture_id'] ?? 0) > 0;
-                        $hasMovementContextMenu = $hasBankCapture || (!$isWithdrawalMovement
+                        $hasMovementContextMenu = !$isWithdrawalMovement
                             && ($displayMovementInvoiceId > 0
                                 || $movementComplementId > 0
-                                || ($canCreateMovementComplement || $canCreateMovementInvoice))); ?>
+                                || $canCreateMovementComplement
+                                || $canCreateMovementInvoice); ?>
                         <?php
                         $visibleMovementSearchText = '';
                         if ($movementHasVisibleSearch) {
@@ -380,9 +379,6 @@
                                     <?php if ($hasMovementContextMenu): ?>
                                         <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del movimiento #<?= e($row['id']) ?>">•••</button>
                                         <div class="record-action-source" hidden>
-                                            <?php if ($hasBankCapture): ?>
-                                                <a data-record-action data-action-label="Ver captura" data-action-icon="document" href="?<?= e(http_build_query($movementCurrentQuery + ['capture_movement' => $row['id']])) ?>#captura-bancaria">Ver captura</a>
-                                            <?php endif; ?>
                                             <?php if ($displayMovementInvoiceId > 0 || $movementComplementId > 0): ?>
                                                 <?php if ($displayMovementInvoiceId > 0): ?>
                                                     <?php $invoiceLink = ['document' => 'invoice_pdf', 'id' => $displayMovementInvoiceId]; ?>

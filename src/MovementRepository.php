@@ -389,7 +389,7 @@ final class MovementRepository
             'withdrawal' => " AND p.tipo_movimiento = 'Retiro'",
             default => '',
         };
-        $base = "SELECT p.id, c.id AS bank_capture_id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
+        $base = "SELECT p.id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
                         client_balance.facturas_vivas AS pending_invoice_count,
                         CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED) AS company_id,
                         e.id AS registered_company_id,
