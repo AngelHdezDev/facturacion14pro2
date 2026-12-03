@@ -10,6 +10,7 @@ use RuntimeException;
 final class ClientPortalAccess
 {
     private ?array $companies = null;
+    private ?array $movementCompany = null;
 
     public function __construct(
         private readonly PDO $pdo,
@@ -42,6 +43,7 @@ final class ClientPortalAccess
     {
         if (array_key_exists('movement_company', $query)) {
             if (($query['invoice'] ?? '') !== 'create'
+                && !(($query['invoice'] ?? '') === 'list' && $method === 'POST' && isset($query['payment_id'], $query['id']))
                 && !in_array($query['complement'] ?? '', ['create', 'detail'], true)
                 && ($query['document'] ?? '') !== 'invoice_pdf') {
                 return false;
@@ -52,7 +54,7 @@ final class ClientPortalAccess
             'movement' => [['asignados', 'cartera'], ['GET'], 'client q from to date_type movement_type doc_filter company_exclude per_page page capture_movement'],
             'invoice' => [['list', 'create', 'complements'], ['GET', 'POST'], 'id q from to pending automatic page export payment_id data client company return_movement'],
             'complement' => [['list', 'create', 'detail'], ['GET', 'POST'], 'id q from to page export payment_id invoice_id data client company_id lookup_mode uuid receiver_id return_movement'],
-            'document' => [['invoice_pdf', 'invoice_xml', 'invoice_pre_xml', 'complement_pdf', 'complement_xml'], ['GET'], 'id'],
+            'document' => [['invoice_pdf', 'invoice_xml', 'invoice_pre_xml', 'complement_pdf', 'complement_xml'], ['GET'], 'id payment_id'],
             'invoice_email' => [['1'], ['POST'], ''],
             'complement_email' => [['1'], ['POST'], ''],
             'global_search' => [['1'], ['GET'], 'q'],
@@ -98,6 +100,9 @@ final class ClientPortalAccess
 
     public function activeCompany(): ?array
     {
+        if ($this->movementCompany !== null) {
+            return $this->movementCompany;
+        }
         if ($this->requestedCompanyId <= 0 || $this->walletId <= 0) {
             return null;
         }
@@ -131,7 +136,8 @@ final class ClientPortalAccess
     public function canIssue(int $companyId): bool
     {
         return $this->walletId > 0 && $companyId > 0
-            && in_array($companyId, array_map('intval', array_column($this->companies(), 'id')), true);
+            && ((int) ($this->movementCompany['id'] ?? 0) === $companyId
+                || in_array($companyId, array_map('intval', array_column($this->companies(), 'id')), true));
     }
 
     public function assertCompany(int $companyId): void
@@ -147,10 +153,37 @@ final class ClientPortalAccess
         $this->requestedCompanyId = $companyId;
     }
 
+    public function selectMovementCompanyForRequest(int $paymentId, int $companyId, ?string $linkedDocument = null, int $documentId = 0): void
+    {
+        $query = $this->pdo->prepare("SELECT e.id, e.razon, e.rfc, p.id_factura, p.id_factura_res
+            FROM pagos p
+            LEFT JOIN captura ca ON ca.id = p.id_captura
+            INNER JOIN empresas e ON e.id = CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)
+            WHERE p.id = :payment AND e.id = :company AND p.status = 'asignado'
+              AND TRIM(p.tipo_movimiento) NOT IN ('Retiro', 'Abono por comisión')
+              AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <> 2" . $this->scope('p.nombre'));
+        $query->execute(['payment' => $paymentId, 'company' => $companyId]);
+        $company = $query->fetch();
+        if (!$company) {
+            throw new RuntimeException('El depósito no está disponible para esta cartera y empresa.');
+        }
+        if ($linkedDocument !== null) {
+            $complementReference = trim((string) $company['id_factura_res']);
+            $linkedId = $linkedDocument === 'factura'
+                ? Movements::invoiceDocumentId($company['id_factura'])
+                : (ctype_digit($complementReference) ? (int) $complementReference : 0);
+            if ($documentId <= 0 || $linkedId !== $documentId) {
+                throw new RuntimeException('El documento no está vinculado al depósito.');
+            }
+        }
+        $this->movementCompany = $company;
+    }
+
     public function forAllAuthorizedCompanies(): self
     {
         $access = clone $this;
         $access->requestedCompanyId = 0;
+        $access->movementCompany = null;
         return $access;
     }
 
@@ -180,7 +213,7 @@ final class ClientPortalAccess
         return $companyColumn === null ? $scope : $scope . ' AND ' . $this->companyCondition($companyColumn);
     }
 
-    public function visibleDocumentCompanies(string $kind, array $ids): array
+    public function visibleDocumentCompanies(string $kind, array $ids, bool $includeWalletCompanies = false): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
         if ($ids === []) {
@@ -190,7 +223,8 @@ final class ClientPortalAccess
         $visible = [];
         foreach (array_chunk($ids, 1000) as $batch) {
             $placeholders = implode(',', array_fill(0, count($batch), '?'));
-            $query = $this->pdo->prepare("SELECT id, razon FROM {$table} WHERE id IN ({$placeholders})" . $this->scope('nombre', 'razon'));
+            $query = $this->pdo->prepare("SELECT id, razon FROM {$table} WHERE id IN ({$placeholders})"
+                . $this->scope('nombre', $includeWalletCompanies ? null : 'razon'));
             $query->execute($batch);
             $visible += $query->fetchAll(PDO::FETCH_KEY_PAIR);
         }

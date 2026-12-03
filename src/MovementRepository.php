@@ -244,7 +244,7 @@ final class MovementRepository
 
     public function bankCaptureForMovement(int $paymentId): ?array
     {
-        $scope = $this->portal->forAllAuthorizedCompanies()->scope('p.nombre', 'CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED)');
+        $scope = $this->portal->scope('p.nombre');
         $query = $this->pdo->prepare("SELECT c.id, c.fecha, c.hora, e.razon AS empresa,
                 b.nombre_corto AS cuenta, p.id AS movement_id, p.monto, p.banco
             FROM pagos p
@@ -392,6 +392,12 @@ final class MovementRepository
         $base = "SELECT p.id, c.id AS bank_capture_id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
                         client_balance.facturas_vivas AS pending_invoice_count,
                         CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED) AS company_id,
+                        e.id AS registered_company_id,
+                        EXISTS (
+                            SELECT 1 FROM facturas linked
+                            WHERE linked.id = p.id_factura AND linked.nombre = p.nombre AND linked.razon = e.id
+                              AND TRIM(COALESCE(linked.uuid, '')) = ''
+                        ) AS linked_invoice_pending,
                         COALESCE(e.razon, p.empresa) AS empresa, cl.nombre AS cliente,
                         COALESCE(b.nombre_corto, p.nombre_corto) AS cuenta, p.banco, p.monto,
                         COALESCE(p.saldo_acreditable, 0) AS saldo_acreditable, p.tipo_movimiento,

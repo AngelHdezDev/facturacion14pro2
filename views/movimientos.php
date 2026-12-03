@@ -102,8 +102,10 @@
             $visibleMovementInvoices = $movementAccess->visibleDocumentCompanies('factura', array_merge(
                 array_column($rows, 'id_factura'),
                 array_column($rows, 'matched_invoice_id')
-            ));
-            $visibleMovementComplements = $movementAccess->visibleDocumentCompanies('complemento', array_column($rows, 'id_factura_res'));
+            ), $movementKey === 'asignados');
+            $visibleMovementComplements = $movementAccess->visibleDocumentCompanies(
+                'complemento', array_column($rows, 'id_factura_res'), $movementKey === 'asignados'
+            );
         }
         $movementPaginationQuery = [
             'movement' => $movementKey,
@@ -246,13 +248,27 @@
                         $displayMovementInvoiceId = $isWithdrawalMovement
                             ? 0
                             : ($movementInvoiceId > 0 ? $movementInvoiceId : $matchedMovementInvoiceId);
+                        $movementCompanyIdForRow = (int) ($row['company_id'] ?? 0);
+                        $invoiceDocumentCompany = (int) ($visibleMovementInvoices[$displayMovementInvoiceId] ?? 0);
+                        $complementDocumentCompany = (int) ($visibleMovementComplements[$movementComplementId] ?? 0);
+                        $invoiceViaMovement = $movementKey === 'asignados' && $movementInvoiceId > 0
+                            && $invoiceDocumentCompany > 0 && $invoiceDocumentCompany === $movementCompanyIdForRow;
+                        $complementViaMovement = $movementKey === 'asignados' && $movementComplementId > 0
+                            && $complementDocumentCompany > 0 && $complementDocumentCompany === $movementCompanyIdForRow;
                         if ($clientPortal !== null) {
-                            $displayMovementInvoiceId = isset($visibleMovementInvoices[$displayMovementInvoiceId]) ? $displayMovementInvoiceId : 0;
-                            $movementComplementId = isset($visibleMovementComplements[$movementComplementId]) ? $movementComplementId : 0;
+                            if (!$invoiceViaMovement && !isset($movementActionCompanies[$invoiceDocumentCompany])) {
+                                $displayMovementInvoiceId = 0;
+                            }
+                            if (!$complementViaMovement && !isset($movementActionCompanies[$complementDocumentCompany])) {
+                                $movementComplementId = 0;
+                            }
                         }
                         $movementPendingInvoiceCount = max(0, (int) ($row['pending_invoice_count'] ?? 0));
                         $movementClientHasPendingInvoices = $movementPendingInvoiceCount > 0;
                         $canAccessMovementCompany = isset($movementActionCompanies[(int) ($row['company_id'] ?? 0)]);
+                        $canIssueForMovement = $movementKey === 'asignados'
+                            ? (int) ($row['registered_company_id'] ?? 0) > 0
+                            : $canIssueFiscalDocuments && $canAccessMovementCompany;
                         $movementDocumentQuery = $movementKey === 'asignados'
                             ? ['return_movement' => $movementReturnQuery]
                             : [];
@@ -261,7 +277,7 @@
                             $movementCreateQuery['movement_company'] = (int) ($row['company_id'] ?? 0);
                         }
                         ?>
-                        <?php $canCreateMovementComplement = $canIssueFiscalDocuments && $canAccessMovementCompany
+                        <?php $canCreateMovementComplement = $canIssueForMovement
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && abs((float) ($row['monto'] ?? 0)) > 0.005
@@ -269,14 +285,14 @@
                             && (int) ($row['company_id'] ?? 0) > 0
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0; ?>
-                        <?php $canCreateMovementInvoice = $canIssueFiscalDocuments && $canAccessMovementCompany
+                        <?php $canCreateMovementInvoice = $canIssueForMovement
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && (int) ($row['client_id'] ?? 0) > 0
                             && (int) ($row['company_id'] ?? 0) > 0
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0;
-                        $movementComplementUnavailableWithoutDocuments = $canIssueFiscalDocuments && $canAccessMovementCompany
+                        $movementComplementUnavailableWithoutDocuments = $canIssueForMovement
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && abs((float) ($row['monto'] ?? 0)) > 0.005
@@ -285,7 +301,7 @@
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0
                             && !$movementClientHasPendingInvoices;
-                        $hasBankCapture = $movementKey === 'asignados' && $canAccessMovementCompany
+                        $hasBankCapture = $movementKey === 'asignados'
                             && (int) ($row['bank_capture_id'] ?? 0) > 0;
                         $hasMovementContextMenu = $hasBankCapture || (!$isWithdrawalMovement
                             && ($displayMovementInvoiceId > 0
@@ -371,11 +387,22 @@
                                                 <?php if ($displayMovementInvoiceId > 0): ?>
                                                     <?php $invoiceLink = ['document' => 'invoice_pdf', 'id' => $displayMovementInvoiceId]; ?>
                                                     <?php if ($movementKey === 'asignados') $invoiceLink['movement_company'] = $visibleMovementInvoices[$displayMovementInvoiceId]; ?>
+                                                    <?php if ($invoiceViaMovement) $invoiceLink['payment_id'] = (int) $row['id']; ?>
                                                     <a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?<?= e(http_build_query($invoiceLink)) ?>" target="_blank" rel="noopener">Mostrar factura</a>
+                                                    <?php if ($invoiceViaMovement && !empty($row['linked_invoice_pending'])): ?>
+                                                        <?php $stampLink = ['invoice' => 'list', 'id' => $displayMovementInvoiceId] + $movementCreateQuery; ?>
+                                                        <form method="post" action="?<?= e(http_build_query($stampLink)) ?>" data-confirm="¿Timbrar fiscalmente la factura #<?= e($displayMovementInvoiceId) ?>?" data-confirm-title="Timbrar factura">
+                                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                                            <input type="hidden" name="action" value="invoice_stamp">
+                                                            <input type="hidden" name="id" value="<?= e($displayMovementInvoiceId) ?>">
+                                                            <button type="submit" data-record-action data-action-label="Timbrar factura" data-action-icon="✓">Timbrar factura</button>
+                                                        </form>
+                                                    <?php endif; ?>
                                                 <?php endif; ?>
                                                 <?php if ($movementComplementId > 0): ?>
                                                     <?php $complementLink = ['complement' => 'detail', 'id' => $movementComplementId] + $movementDocumentQuery; ?>
                                                     <?php if ($movementKey === 'asignados') $complementLink['movement_company'] = $visibleMovementComplements[$movementComplementId]; ?>
+                                                    <?php if ($complementViaMovement) $complementLink['payment_id'] = (int) $row['id']; ?>
                                                     <a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?<?= e(http_build_query($complementLink)) ?>">Mostrar complemento</a>
                                                 <?php endif; ?>
                                             <?php else: ?>
@@ -393,8 +420,7 @@
                                         <?php
                                         $movementActionReason = match (true) {
                                             $isWithdrawalMovement => 'Los retiros no generan facturas ni complementos.',
-                                            (int) ($row['company_id'] ?? 0) <= 0 => 'El movimiento no tiene una empresa registrada.',
-                                            !$canAccessMovementCompany => 'Tu cuenta no tiene permiso para operar con la empresa de este movimiento.',
+                                            !$canIssueForMovement => 'El movimiento no tiene una empresa registrada.',
                                             $hasStoredMovementDocument => 'El movimiento ya tiene un documento asociado que no está disponible para tu cuenta.',
                                             $matchedMovementInvoiceId > 0 => 'El movimiento coincide con una factura que no está disponible para tu cuenta.',
                                             (string) ($row['status'] ?? '') !== 'asignado' => 'El movimiento debe estar asignado para facturarlo.',

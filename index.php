@@ -43,10 +43,25 @@ if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
 }
 
 $movementCompanyId = null;
+$movementPaymentId = null;
+$movementDocumentId = null;
 if (isset($_GET['movement_company'])) {
     $movementCompanyId = filter_var($_GET['movement_company'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     try {
-        $clientPortal->selectCompanyForRequest($movementCompanyId ?: 0);
+        if (isset($_GET['payment_id'])) {
+            $movementPaymentId = filter_var($_GET['payment_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $linkedDocument = match (true) {
+                ($_GET['document'] ?? '') === 'invoice_pdf' || ($_GET['invoice'] ?? '') === 'list' => 'factura',
+                ($_GET['complement'] ?? '') === 'detail' => 'complemento',
+                default => null,
+            };
+            $movementDocumentId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT) ?: 0;
+            $clientPortal->selectMovementCompanyForRequest(
+                $movementPaymentId ?: 0, $movementCompanyId ?: 0, $linkedDocument, $movementDocumentId
+            );
+        } else {
+            $clientPortal->selectCompanyForRequest($movementCompanyId ?: 0);
+        }
     } catch (RuntimeException $exception) {
         http_response_code(403);
         header('Cache-Control: no-store');
@@ -210,7 +225,7 @@ if (is_string($_GET['return_movement'] ?? null)) {
         $movementReturnUrl = '?' . http_build_query($movementReturn);
     }
 }
-$withMovementReturn = static function (string $route) use ($movementReturnUrl, $movementCompanyId): string {
+$withMovementReturn = static function (string $route) use ($movementReturnUrl, $movementCompanyId, $movementPaymentId): string {
     $parameters = [];
     if ($movementReturnUrl !== null) {
         $parameters['return_movement'] = substr($movementReturnUrl, 1);
@@ -220,6 +235,9 @@ $withMovementReturn = static function (string $route) use ($movementReturnUrl, $
             return $movementReturnUrl ?? '?movement=asignados';
         }
         $parameters['movement_company'] = $movementCompanyId;
+        if ($movementPaymentId !== null && !str_contains($route, 'payment_id=')) {
+            $parameters['payment_id'] = $movementPaymentId;
+        }
     }
     return $parameters === [] ? $route : $route . '&' . http_build_query($parameters);
 };
@@ -228,7 +246,7 @@ $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
-$canIssueFiscalDocuments = $hasWallet && $clientPortal->companies() !== [];
+$canIssueFiscalDocuments = $hasWallet && ($movementPaymentId !== null || $clientPortal->companies() !== []);
 if (!$canIssueFiscalDocuments && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['data'])
     && ($invoiceView === 'create' || $complementView === 'create')) {
     flash('error', 'Tu usuario no tiene empresas emisoras autorizadas.');
@@ -363,6 +381,22 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         verify_csrf();
         $postAction = (string) ($_POST['action'] ?? '');
+        if ($movementPaymentId !== null) {
+            $validMovementAction = match (true) {
+                $invoiceView === 'create' => $postAction === 'invoice_create'
+                    && (int) ($_POST['payment_id'] ?? 0) === $movementPaymentId,
+                $invoiceView === 'list' => $postAction === 'invoice_stamp'
+                    && (int) ($_POST['id'] ?? 0) === $movementDocumentId,
+                $complementView === 'create' => $postAction === 'complement_create'
+                    && (int) ($_POST['payment_id'] ?? 0) === $movementPaymentId,
+                $complementView === 'detail' => $postAction === 'complement_stamp'
+                    && (int) ($_POST['id'] ?? 0) === $movementDocumentId,
+                default => false,
+            };
+            if (!$validMovementAction) {
+                throw new RuntimeException('La acción debe corresponder al depósito seleccionado.');
+            }
+        }
         if ($complementModule) {
             if (in_array($postAction, ['complement_create', 'complement_stamp'], true)) {
                 $operatorId = current_operator_id();
@@ -520,7 +554,7 @@ $flash = take_flash();
 $complementPrefill = null;
 $complementPaymentPrefill = null;
 $invoicePaymentPrefill = null;
-if ($complementView === 'create' && isset($_GET['invoice_id'])) {
+if ($complementView === 'create' && isset($_GET['invoice_id']) && $movementPaymentId === null) {
     try {
         $sourceInvoiceId = filter_var($_GET['invoice_id'], FILTER_VALIDATE_INT) ?: 0;
         $complementPrefill = payment_complement_repository()->invoiceById($sourceInvoiceId);

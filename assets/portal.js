@@ -431,13 +431,18 @@
     let editingInvoiceLine = null;
     let invoiceConceptPreviousFocus = null;
     let invoiceImportPreviousFocus = null;
-    const movementCompany = new URLSearchParams(window.location.search).get('movement_company');
+    const fiscalPageParams = new URLSearchParams(window.location.search);
+    const movementCompany = fiscalPageParams.get('movement_company');
     const fiscalFormUrl = (module, data) => {
         const url = new URL(window.location.href);
         url.search = '';
         url.searchParams.set(module, 'create');
         url.searchParams.set('data', data);
-        if (movementCompany) url.searchParams.set('movement_company', movementCompany);
+        if (movementCompany) {
+            url.searchParams.set('movement_company', movementCompany);
+            const paymentId = fiscalPageParams.get('payment_id');
+            if (paymentId) url.searchParams.set('payment_id', paymentId);
+        }
         return url;
     };
 
