@@ -118,7 +118,9 @@ final class MovementRepository
             $conditions[] = 'client_id = :client_id';
             $params['client_id'] = $clientId;
         }
-        $conditions[] = $this->portal->companyCondition('company_id');
+        if ($view !== 'asignados') {
+            $conditions[] = $this->portal->companyCondition('company_id');
+        }
         if ($excludedCompanyIds !== []) {
             $companyPlaceholders = [];
             foreach ($excludedCompanyIds as $index => $companyId) {
@@ -229,13 +231,13 @@ final class MovementRepository
     public function companiesForFilter(): array
     {
         $walletId = $this->portal->walletId;
-        $companyCondition = $this->portal->companyCondition('e.id');
-        $scope = " AND EXISTS (
-            SELECT 1 FROM pagos p LEFT JOIN captura c ON c.id = p.id_captura
-            WHERE p.nombre = :wallet AND " . self::ASSIGNED_PAYMENT_CONDITION . " AND COALESCE(c.razon, p.empresa) = e.id
-        )";
+        $this->portal->assertWallet($walletId);
         $query = $this->pdo->prepare("SELECT e.id, e.razon FROM empresas e
-            WHERE {$companyCondition}{$scope} ORDER BY e.razon ASC, e.id ASC");
+            WHERE EXISTS (
+                SELECT 1 FROM pagos p LEFT JOIN captura c ON c.id = p.id_captura
+                WHERE p.nombre = :wallet AND " . self::ASSIGNED_PAYMENT_CONDITION . "
+                    AND CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED) = e.id
+            ) ORDER BY e.razon ASC, e.id ASC");
         $query->execute(['wallet' => $walletId]);
         return $query->fetchAll();
     }

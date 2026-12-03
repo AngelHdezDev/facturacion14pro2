@@ -79,6 +79,7 @@
         }
         $movementClientId = $clientPortal->walletId;
         $movementClient = $movementClientId ? movement_repository()->client($movementClientId) : null;
+        $movementActionCompanies = array_fill_keys(array_column($clientPortal->companiesInContext(), 'id'), true);
         $movementHasVisibleSearch = in_array($movementKey, ['sin-asignar', 'asignados'], true);
         $movementResult = movement_repository()->page(
             $movementKey,
@@ -136,6 +137,7 @@
         ?>
         <section class="report-intro movement-intro">
             <p><?= e($movementClient ? 'Movimientos de la cartera ' . $movementClient['nombre'] . ' (#' . $movementClient['id'] . ').' : $movement['description']) ?></p>
+            <?php if ($movementKey === 'asignados'): ?><p>Consulta todas las empresas de la cartera o limita el listado con el filtro Empresas.</p><?php endif; ?>
         </section>
 
         <?php if ($captureMovementId > 0): ?>
@@ -249,8 +251,9 @@
                         }
                         $movementPendingInvoiceCount = max(0, (int) ($row['pending_invoice_count'] ?? 0));
                         $movementClientHasPendingInvoices = $movementPendingInvoiceCount > 0;
+                        $canAccessMovementCompany = isset($movementActionCompanies[(int) ($row['company_id'] ?? 0)]);
                         ?>
-                        <?php $canCreateMovementComplement = $canIssueFiscalDocuments
+                        <?php $canCreateMovementComplement = $canIssueFiscalDocuments && $canAccessMovementCompany
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && abs((float) ($row['monto'] ?? 0)) > 0.005
@@ -258,14 +261,14 @@
                             && (int) ($row['company_id'] ?? 0) > 0
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0; ?>
-                        <?php $canCreateMovementInvoice = $canIssueFiscalDocuments
+                        <?php $canCreateMovementInvoice = $canIssueFiscalDocuments && $canAccessMovementCompany
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && (int) ($row['client_id'] ?? 0) > 0
                             && (int) ($row['company_id'] ?? 0) > 0
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0;
-                        $movementComplementUnavailableWithoutDocuments = $canIssueFiscalDocuments
+                        $movementComplementUnavailableWithoutDocuments = $canIssueFiscalDocuments && $canAccessMovementCompany
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && abs((float) ($row['monto'] ?? 0)) > 0.005
@@ -274,7 +277,8 @@
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0
                             && !$movementClientHasPendingInvoices;
-                        $hasBankCapture = $movementKey === 'asignados' && (int) ($row['bank_capture_id'] ?? 0) > 0;
+                        $hasBankCapture = $movementKey === 'asignados' && $canAccessMovementCompany
+                            && (int) ($row['bank_capture_id'] ?? 0) > 0;
                         $hasMovementContextMenu = $hasBankCapture || (!$isWithdrawalMovement
                             && ($displayMovementInvoiceId > 0
                                 || $movementComplementId > 0
