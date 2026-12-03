@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
-$fiscalCatalogRequest = isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement']));
-if ($fiscalCatalogRequest) {
+$providerUploadApi = ($_GET['provider_document'] ?? '') === 'upload' && count($_GET) === 1;
+$jsonRequest = $providerUploadApi || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
+if ($jsonRequest) {
     ini_set('display_errors', '0');
 }
 try {
@@ -11,16 +12,16 @@ try {
     require_once __DIR__ . '/src/auth.php';
     require_once __DIR__ . '/src/webauthn.php';
     send_security_headers();
-    handle_authentication($fiscalCatalogRequest);
+    handle_authentication($jsonRequest);
 } catch (Throwable $exception) {
-    if (!$fiscalCatalogRequest) {
+    if (!$jsonRequest) {
         throw $exception;
     }
-    error_log('Inicio del catálogo fiscal: ' . $exception->getMessage());
+    error_log('Inicio de solicitud JSON: ' . $exception->getMessage());
     http_response_code(500);
     header('Content-Type: application/json; charset=UTF-8');
     header('Cache-Control: no-store');
-    echo json_encode(['ok' => false, 'message' => 'El servidor no pudo iniciar la consulta fiscal.'], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok' => false, 'message' => 'El servidor no pudo iniciar la solicitud.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 if (isset($_GET['webauthn'])) {
@@ -28,6 +29,44 @@ if (isset($_GET['webauthn'])) {
 }
 
 $clientPortal = client_portal_access();
+if ($providerUploadApi) {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        header('Allow: POST');
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'message' => 'Utiliza POST para subir el documento.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if ($clientPortal === null || $clientPortal->walletId <= 0 || $clientPortal->companies() === []) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'message' => 'Tu cuenta no tiene acceso a la carga de documentos de proveedor.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    try {
+        verify_csrf();
+    } catch (RuntimeException $exception) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    try {
+        $path = provider_document_storage()->store($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
+        http_response_code(201);
+        echo json_encode([
+            'ok' => true,
+            'path' => App\ProviderDocumentStorage::RELATIVE_ROOT . '/' . $path,
+        ], JSON_UNESCAPED_SLASHES);
+    } catch (UnexpectedValueException $exception) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $exception) {
+        error_log('Carga de documento de proveedor: ' . $exception->getMessage());
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'message' => 'No fue posible guardar el documento de proveedor.'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
 if ($clientPortal === null) {
     http_response_code(403);
     exit('El portal está disponible para cuentas de cliente y administrador.');
@@ -407,9 +446,13 @@ try {
             if ($postAction !== 'provider_upload') {
                 throw new RuntimeException('Acción de proveedor no permitida.');
             }
-            $storage = new App\ProviderDocumentStorage(APP_ROOT . '/storage/10.io/proveedores');
-            $storage->store($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
-            flash('success', 'El documento de proveedor se guardó.');
+            $upload = $_FILES['provider_document'] ?? [];
+            provider_document_storage()->store($upload, $clientPortal->walletId, current_operator_id());
+            $originalName = basename(str_replace('\\', '/', (string) ($upload['name'] ?? '')));
+            $message = $originalName === ''
+                ? 'El archivo quedó guardado en csftemp.'
+                : 'Archivo guardado «' . mb_strimwidth($originalName, 0, 150, '…', 'UTF-8') . '».';
+            flash('success', $message, 'provider-upload');
             redirect('?invoice=list');
         }
         if ($movementPaymentId !== null) {
@@ -570,7 +613,7 @@ try {
         }
     }
 } catch (RuntimeException $exception) {
-    flash('error', $exception->getMessage());
+    flash('error', $exception->getMessage(), $invoiceView === 'provider-upload' ? 'provider-upload' : null);
     $route = $complementModule ? 'complement' : 'invoice';
     $view = $complementModule ? $complementView : $invoiceView;
     $query = [$route => $view ?: 'list'];
@@ -702,7 +745,17 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     </div>
     <?php endif; ?>
 
-    <?php if ($flash): ?>
+    <?php if (($flash['context'] ?? null) === 'provider-upload'): ?>
+        <?php $providerUploadSucceeded = $flash['type'] === 'success'; ?>
+        <div class="provider-upload-notice <?= $providerUploadSucceeded ? 'is-success' : 'is-error' ?>">
+            <span class="toast-icon" aria-hidden="true"><?= $providerUploadSucceeded ? '✓' : '!' ?></span>
+            <div role="<?= $providerUploadSucceeded ? 'status' : 'alert' ?>">
+                <strong><?= $providerUploadSucceeded ? 'Documento de proveedor guardado' : 'No se pudo subir el documento' ?></strong>
+                <p><?= e($flash['message']) ?></p>
+            </div>
+            <button type="button" class="provider-notice-close" data-provider-notice-close aria-label="Cerrar aviso">×</button>
+        </div>
+    <?php elseif ($flash): ?>
         <div class="toast-stack" aria-live="polite">
             <div class="glass-toast <?= e($flash['type']) ?>" data-auto-dismiss>
                 <span class="toast-icon"><?= $flash['type'] === 'success' ? '✓' : '!' ?></span>

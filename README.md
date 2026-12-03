@@ -15,3 +15,9 @@ El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/factur
 - `FACTURACION_COMPLEMENT_STORAGE` permite indicar otro directorio para los XML, preferentemente fuera de la raíz pública.
 - `FACTURACION_SESSION_NAME` cambia el nombre de la cookie de sesión independiente.
 - `FACTURACION_WEBAUTHN_ORIGIN` permite indicar un origen HTTPS específico para el portal, compatible con `WEBAUTHN_RP_ID`. Por defecto se usa `WEBAUTHN_ORIGIN` del `.env` local.
+
+## Carga de documentos de proveedor
+
+Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incluye el archivo en `provider_document` y el token del formulario en `csrf_token`, junto con la cookie de sesión del portal. Se admiten PDF, JPG y PNG de hasta 10 MB.
+
+La API responde con HTTP `201` y JSON con `ok: true` y `path`. Los archivos se guardan directamente en `storage/10.io/csftemp/`. La ruta se devuelve relativa al proyecto. Los errores se devuelven como JSON con `ok: false` y `message`.

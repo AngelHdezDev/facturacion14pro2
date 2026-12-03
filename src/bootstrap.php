@@ -92,6 +92,11 @@ function complement_storage_root(): string
     return env_value('FACTURACION_COMPLEMENT_STORAGE', APP_ROOT . '/storage/fiscal/complements');
 }
 
+function provider_document_storage(): App\ProviderDocumentStorage
+{
+    return new App\ProviderDocumentStorage(APP_ROOT . '/' . App\ProviderDocumentStorage::RELATIVE_ROOT);
+}
+
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));
 
 require_once APP_ROOT . '/vendor/autoload.php';
@@ -427,9 +432,9 @@ function verify_csrf(): void
     }
 }
 
-function flash(string $type, string $message): void
+function flash(string $type, string $message, ?string $context = null): void
 {
-    $_SESSION['flash'] = compact('type', 'message');
+    $_SESSION['flash'] = compact('type', 'message', 'context');
 }
 
 function take_flash(): ?array

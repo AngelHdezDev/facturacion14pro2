@@ -94,6 +94,9 @@
     document.querySelectorAll('.toast-close').forEach((button) => {
         button.addEventListener('click', () => dismissToast(button.closest('.glass-toast')));
     });
+    document.querySelector('[data-provider-notice-close]')?.addEventListener('click', (event) => {
+        event.currentTarget.closest('.provider-upload-notice')?.remove();
+    });
 
     document.querySelectorAll('[data-auto-dismiss]').forEach((toast) => {
         window.setTimeout(() => {

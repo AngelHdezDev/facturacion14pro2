@@ -446,7 +446,7 @@ function handle_authentication(bool $expectJson = false): void
         http_response_code(401);
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store');
-        echo json_encode(['ok' => false, 'message' => 'Tu sesión terminó. Vuelve a ingresar para cargar el catálogo.'], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['ok' => false, 'message' => 'Tu sesión terminó. Vuelve a ingresar para continuar.'], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
