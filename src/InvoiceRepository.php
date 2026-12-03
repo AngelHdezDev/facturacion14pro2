@@ -263,6 +263,10 @@ final class InvoiceRepository
         $this->portal?->assertWallet($clientId);
         $this->portal?->assertCompanyInContext($companyId);
         $receiverId = (int) ($input['receiver_id'] ?? 0);
+        $invoiceType = strtolower(trim((string) ($input['tipo_factura'] ?? $input['invoice_type'] ?? 'sencilla')));
+        if (!in_array($invoiceType, ['sencilla', 'completa'], true)) {
+            throw new RuntimeException('Selecciona un tipo de factura válido.');
+        }
         $methodId = (int) ($input['method_id'] ?? 0);
         $formId = (int) ($input['form_id'] ?? 0);
         $useId = (int) ($input['use_id'] ?? 0);
@@ -271,6 +275,13 @@ final class InvoiceRepository
         $statusPayment = (string) ($input['status_payment'] ?? 'Pagado');
         $voucherType = (string) ($input['voucher_type'] ?? 'I');
         $retention = (string) ($input['retention'] ?? 'No');
+        if ($invoiceType === 'sencilla') {
+            $methodId = $this->catalogIdByCode('metodos_pago', 'clave', 'PUE');
+            $useId = $this->catalogIdByCode('catalogo_usos_cfdi', 'cod_sat', 'G03');
+            $statusPayment = 'Pagado';
+            $voucherType = 'I';
+            $retention = 'No';
+        }
         if (!in_array($statusPayment, ['Pagado', 'No Pagado'], true) || !in_array($voucherType, ['I', 'E', 'T', 'N', 'P'], true) || !in_array($retention, ['No', 'Si'], true)) {
             throw new RuntimeException('La configuración fiscal contiene valores no permitidos.');
         }
@@ -278,6 +289,9 @@ final class InvoiceRepository
             if ($id <= 0 || !$this->exists($table, $id)) {
                 throw new RuntimeException('Selecciona un valor válido para ' . $label . '.');
             }
+        }
+        if ($invoiceType === 'sencilla' && in_array($this->catalogCodeById('formas_pago', 'clave', $formId), ['30', '99'], true)) {
+            throw new RuntimeException('La factura sencilla PUE no permite las formas de pago 30 ni 99.');
         }
         $receiver = $this->pdo->prepare('SELECT id FROM claves_cortas WHERE id = :id AND id_cliente = :client');
         $receiver->execute(['id' => $receiverId, 'client' => $clientId]);
@@ -336,16 +350,17 @@ final class InvoiceRepository
             $insert = $this->pdo->prepare('INSERT INTO facturas
                 (nombre, metodo_pago, moneda, forma_pago, status_pago, razon, total_iva, token,
                  tipo_comprobante, uso_cfdi, id_clave_corta, id_captura, folio, usuario_crea,
-                 serie, retencion_transporte, xml_total, xml_subtotal, factura_manual, status)
+                 serie, retencion_transporte, xml_total, xml_subtotal, factura_manual, status, tipo_factura)
                 VALUES (:client, :method, :currency, :form, :payment_status, :company, :total, :token,
                  :voucher, :use_cfdi, :receiver, 0, :folio, :operator, :series, :retention,
-                 :xml_total, :xml_subtotal, 1, "Pendiente")');
+                 :xml_total, :xml_subtotal, 1, "Pendiente", :invoice_type)');
             $insert->execute(['client' => $clientId, 'method' => $methodId, 'currency' => $currencyId,
                 'form' => $formId, 'payment_status' => $statusPayment, 'company' => $companyId,
                 'total' => $payableTotal, 'token' => $token, 'voucher' => $voucherType,
                 'use_cfdi' => $useId, 'receiver' => $receiverId, 'folio' => $folio,
                 'operator' => $operatorId, 'series' => $series, 'retention' => $retention,
-                'xml_total' => $payableTotal, 'xml_subtotal' => round($subtotal, 2)]);
+                'xml_total' => $payableTotal, 'xml_subtotal' => round($subtotal, 2),
+                'invoice_type' => $invoiceType]);
             $invoiceId = (int) $this->pdo->lastInsertId();
             $detailInsert = $this->pdo->prepare('INSERT INTO detalle_factura
                 (id_factura, id_producto, cantidad, precio_unitario, precio_con_iva, precio_neto, precio_neto_iva, concepto, iva)
@@ -437,6 +452,35 @@ final class InvoiceRepository
         $query = $this->pdo->prepare("SELECT id FROM {$table} WHERE id = :id");
         $query->execute(['id' => $id]);
         return (bool) $query->fetchColumn();
+    }
+
+    private function catalogIdByCode(string $table, string $column, string $code): int
+    {
+        $allowed = [
+            'metodos_pago' => ['clave'],
+            'catalogo_usos_cfdi' => ['cod_sat'],
+        ];
+        if (!in_array($column, $allowed[$table] ?? [], true)) {
+            throw new RuntimeException('El catálogo fiscal solicitado no está permitido.');
+        }
+        $query = $this->pdo->prepare("SELECT id FROM {$table} WHERE UPPER(TRIM({$column})) = :code ORDER BY id LIMIT 1");
+        $query->execute(['code' => strtoupper(trim($code))]);
+        $id = (int) $query->fetchColumn();
+        if ($id <= 0) {
+            throw new RuntimeException("No está configurada la clave fiscal {$code} requerida para la factura sencilla.");
+        }
+        return $id;
+    }
+
+    private function catalogCodeById(string $table, string $column, int $id): string
+    {
+        $allowed = ['formas_pago' => ['clave']];
+        if (!in_array($column, $allowed[$table] ?? [], true)) {
+            throw new RuntimeException('El catálogo fiscal solicitado no está permitido.');
+        }
+        $query = $this->pdo->prepare("SELECT {$column} FROM {$table} WHERE id = :id LIMIT 1");
+        $query->execute(['id' => $id]);
+        return str_pad(strtoupper(trim((string) $query->fetchColumn())), 2, '0', STR_PAD_LEFT);
     }
 
     private static function positiveIntegerReference(mixed $value): int

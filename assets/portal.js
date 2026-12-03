@@ -407,6 +407,16 @@
     const invoiceConceptTax = document.getElementById('invoiceConceptTax');
     const invoiceConceptHint = document.getElementById('invoiceConceptHint');
     const invoiceConceptPreviewTotal = document.getElementById('invoiceConceptPreviewTotal');
+    const invoiceType = document.getElementById('invoiceType');
+    const invoiceTypeSwitch = document.getElementById('invoiceTypeSwitch');
+    const invoiceTypeLabel = document.getElementById('invoiceTypeLabel');
+    const invoiceTypeHint = document.getElementById('invoiceTypeHint');
+    const invoiceMethod = document.getElementById('invoiceMethod');
+    const invoicePaymentForm = document.getElementById('invoicePaymentForm');
+    const invoiceUse = document.getElementById('invoiceUse');
+    const invoiceVoucherType = document.getElementById('invoiceVoucherType');
+    const invoicePaymentStatus = document.getElementById('invoicePaymentStatus');
+    const invoiceAdvancedFields = Array.from(document.querySelectorAll('[data-invoice-advanced]'));
     const invoiceRetention = document.getElementById('invoiceRetention');
     const importInvoiceCapture = document.getElementById('importInvoiceCapture');
     const invoiceImportModal = document.getElementById('invoiceImportModal');
@@ -630,6 +640,39 @@
             : (option?.value ? 'Sin régimen fiscal registrado' : 'Selecciona una clave corta');
     };
 
+    const selectInvoiceCode = (select, code) => {
+        const option = Array.from(select?.options || []).find((item) => item.dataset.code === code);
+        if (option) select.value = option.value;
+    };
+
+    const syncInvoiceType = () => {
+        if (!invoiceTypeSwitch || !invoiceType) return;
+        const complete = invoiceTypeSwitch.checked;
+        invoiceType.value = complete ? 'completa' : 'sencilla';
+        if (invoiceTypeLabel) invoiceTypeLabel.textContent = complete ? 'Factura avanzada' : 'Factura sencilla';
+        if (invoiceTypeHint) {
+            invoiceTypeHint.textContent = complete
+                ? 'Permite elegir método, uso CFDI, tipo de comprobante, estatus de pago y retención de IVA.'
+                : 'Captura rápida con método PUE, uso CFDI G03, comprobante de ingreso y sin retenciones.';
+        }
+        invoiceAdvancedFields.forEach((field) => { field.hidden = !complete; });
+        if (!complete) {
+            selectInvoiceCode(invoiceMethod, 'PUE');
+            selectInvoiceCode(invoiceUse, 'G03');
+            if (invoiceVoucherType) invoiceVoucherType.value = 'I';
+            if (invoicePaymentStatus) invoicePaymentStatus.value = 'Pagado';
+            if (invoiceRetention) invoiceRetention.value = 'No';
+        }
+        Array.from(invoicePaymentForm?.options || []).forEach((option) => {
+            option.disabled = !complete && ['30', '99'].includes(option.dataset.code || '');
+        });
+        if (!complete && ['30', '99'].includes(invoicePaymentForm?.selectedOptions[0]?.dataset.code || '')) {
+            const immediateForm = Array.from(invoicePaymentForm.options).find((option) => option.value && !option.disabled);
+            if (immediateForm) invoicePaymentForm.value = immediateForm.value;
+        }
+        recalculateInvoice();
+    };
+
     const recalculateInvoice = () => {
         if (!invoiceLines) return;
         let subtotal = 0;
@@ -737,6 +780,7 @@
         loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
     });
     invoiceReceiver?.addEventListener('change', updateInvoiceReceiverRegime);
+    invoiceTypeSwitch?.addEventListener('change', syncInvoiceType);
     invoiceCompany?.addEventListener('change', () => {
         if (invoiceConceptModal && !invoiceConceptModal.hidden) closeInvoiceConceptModal();
         if (invoiceImportModal && !invoiceImportModal.hidden) closeInvoiceImportModal();
@@ -764,6 +808,7 @@
             }
         });
     }
+    if (invoiceForm) syncInvoiceType();
 
     const updateInvoiceConceptPreview = () => {
         if (!invoiceConceptPreviewTotal) return;
