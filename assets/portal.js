@@ -414,6 +414,8 @@
     const invoiceMethod = document.getElementById('invoiceMethod');
     const invoicePaymentForm = document.getElementById('invoicePaymentForm');
     const invoiceUse = document.getElementById('invoiceUse');
+    const invoiceCurrency = document.getElementById('invoiceCurrency');
+    const invoiceManualPayment = document.getElementById('invoiceManualPayment');
     const invoiceVoucherType = document.getElementById('invoiceVoucherType');
     const invoicePaymentStatus = document.getElementById('invoicePaymentStatus');
     const invoiceAdvancedFields = Array.from(document.querySelectorAll('[data-invoice-advanced]'));
@@ -635,9 +637,9 @@
         if (!invoiceReceiverRegime) return;
         const option = invoiceReceiver?.options[invoiceReceiver.selectedIndex];
         const regime = String(option?.dataset.regime || '').trim();
-        invoiceReceiverRegime.value = regime
-            ? `${regime} · ${fiscalRegimeNames[regime] || 'Régimen fiscal registrado'}`
-            : (option?.value ? 'Sin régimen fiscal registrado' : 'Selecciona una clave corta');
+        invoiceReceiverRegime.textContent = regime
+            ? `Régimen fiscal: ${regime} · ${fiscalRegimeNames[regime] || 'Régimen fiscal registrado'}`
+            : (option?.value ? 'Sin régimen fiscal registrado' : '');
     };
 
     const selectInvoiceCode = (select, code) => {
@@ -652,13 +654,15 @@
         if (invoiceTypeLabel) invoiceTypeLabel.textContent = complete ? 'Factura avanzada' : 'Factura sencilla';
         if (invoiceTypeHint) {
             invoiceTypeHint.textContent = complete
-                ? 'Permite elegir método, uso CFDI, tipo de comprobante, estatus de pago y retención de IVA.'
-                : 'Captura rápida con método PUE, uso CFDI G03, comprobante de ingreso y sin retenciones.';
+                ? 'Configura los datos fiscales y de pago del comprobante.'
+                : 'Ingreso en MXN · PUE · G03 · Sin retenciones';
         }
         invoiceAdvancedFields.forEach((field) => { field.hidden = !complete; });
+        if (invoiceManualPayment) invoiceManualPayment.disabled = !complete;
         if (!complete) {
             selectInvoiceCode(invoiceMethod, 'PUE');
             selectInvoiceCode(invoiceUse, 'G03');
+            selectInvoiceCode(invoiceCurrency, 'MXN');
             if (invoiceVoucherType) invoiceVoucherType.value = 'I';
             if (invoicePaymentStatus) invoicePaymentStatus.value = 'Pagado';
             if (invoiceRetention) invoiceRetention.value = 'No';
@@ -668,7 +672,7 @@
         });
         if (!complete && ['30', '99'].includes(invoicePaymentForm?.selectedOptions[0]?.dataset.code || '')) {
             const immediateForm = Array.from(invoicePaymentForm.options).find((option) => option.value && !option.disabled);
-            if (immediateForm) invoicePaymentForm.value = immediateForm.value;
+            invoicePaymentForm.value = immediateForm?.value || '';
         }
         recalculateInvoice();
     };

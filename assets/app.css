@@ -1011,6 +1011,10 @@ textarea:focus {
     gap: 12px;
 }
 
+#invoiceForm [data-invoice-advanced][hidden] {
+    display: none;
+}
+
 .invoice-type-switch {
     display: flex;
     align-items: center;

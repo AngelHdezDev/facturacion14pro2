@@ -278,6 +278,7 @@ final class InvoiceRepository
         if ($invoiceType === 'sencilla') {
             $methodId = $this->catalogIdByCode('metodos_pago', 'clave', 'PUE');
             $useId = $this->catalogIdByCode('catalogo_usos_cfdi', 'cod_sat', 'G03');
+            $currencyId = $this->catalogIdByCode('catalogo_monedas', 'clave_moneda', 'MXN');
             $statusPayment = 'Pagado';
             $voucherType = 'I';
             $retention = 'No';
@@ -459,6 +460,7 @@ final class InvoiceRepository
         $allowed = [
             'metodos_pago' => ['clave'],
             'catalogo_usos_cfdi' => ['cod_sat'],
+            'catalogo_monedas' => ['clave_moneda'],
         ];
         if (!in_array($column, $allowed[$table] ?? [], true)) {
             throw new RuntimeException('El catálogo fiscal solicitado no está permitido.');
