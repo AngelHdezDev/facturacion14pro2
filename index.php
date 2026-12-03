@@ -16,13 +16,17 @@ if (isset($_GET['webauthn'])) {
 $clientPortal = client_portal_access();
 if ($clientPortal === null) {
     http_response_code(403);
-    exit('El portal está disponible para cuentas de cliente.');
+    exit('El portal está disponible para cuentas de cliente y administrador.');
 }
 if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
     redirect(PORTAL_HOME);
 }
+$isAdministrator = App\ClientPortalAccess::isAdministratorRole((string) (current_user()['type'] ?? ''));
+$hasWallet = $clientPortal->walletId > 0;
+$administratorHome = $isAdministrator && $_SERVER['REQUEST_METHOD'] === 'GET'
+    && $_GET === ['invoice' => 'list'];
 if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
-    || ($clientPortal->walletId <= 0 && ($_GET['security'] ?? '') !== 'passkeys')) {
+    || (!$hasWallet && ($_GET['security'] ?? '') !== 'passkeys' && !$administratorHome)) {
     http_response_code(403);
     header('Cache-Control: no-store');
     $message = $clientPortal->walletId <= 0
@@ -183,7 +187,7 @@ $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
-$canIssueFiscalDocuments = $clientPortal->companies() !== [];
+$canIssueFiscalDocuments = $hasWallet && $clientPortal->companies() !== [];
 if (!$canIssueFiscalDocuments && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['data'])
     && ($invoiceView === 'create' || $complementView === 'create')) {
     flash('error', 'Tu usuario no tiene empresas emisoras autorizadas.');
@@ -553,8 +557,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Volver a Facturas</a>
             <?php else: ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
-                <?php if ($complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
-                <?php if ($movementKey !== 'asignados'): ?><a class="button" href="?movement=asignados"><?= $invoiceView === 'list' && $canIssueFiscalDocuments ? 'Facturar desde movimiento' : e($movements['asignados']['label']) ?></a><?php endif; ?>
+                <?php if ($hasWallet && $complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
+                <?php if ($hasWallet && $movementKey !== 'asignados'): ?><a class="button" href="?movement=asignados"><?= $invoiceView === 'list' && $canIssueFiscalDocuments ? 'Facturar desde movimiento' : e($movements['asignados']['label']) ?></a><?php endif; ?>
                 <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?invoice=create">+ Nueva factura</a>
                 <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
@@ -564,6 +568,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         </nav>
     </header>
 
+    <?php if ($hasWallet): ?>
     <div class="global-search-backdrop" data-global-search-backdrop hidden>
         <section class="global-search-dialog" id="global-search-dialog" role="dialog" aria-modal="true" aria-labelledby="global-search-title" aria-describedby="global-search-help">
             <header class="global-search-header">
@@ -581,6 +586,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <div class="global-search-results" data-global-search-results></div>
         </section>
     </div>
+    <?php endif; ?>
 
     <?php if ($flash): ?>
         <div class="toast-stack" aria-live="polite">
@@ -599,7 +605,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <?php elseif ($complementModule): ?>
         <?php require APP_ROOT . '/views/complementos.php'; ?>
     <?php elseif ($invoiceModule): ?>
-        <?php require APP_ROOT . '/views/facturas.php'; ?>
+        <?php if (!$hasWallet): ?>
+            <section class="report-intro"><p>Tu cuenta tiene acceso al portal. Para consultar registros necesita una cartera y empresas relacionadas.</p></section>
+        <?php else: ?>
+            <?php if ($isAdministrator && !$canIssueFiscalDocuments): ?>
+                <section class="report-intro"><p>Tu cuenta aún no tiene empresas relacionadas. Los registros aparecerán cuando se asignen.</p></section>
+            <?php endif; ?>
+            <?php require APP_ROOT . '/views/facturas.php'; ?>
+        <?php endif; ?>
     <?php elseif ($movement): ?>
         <?php require APP_ROOT . '/views/movimientos.php'; ?>
     <?php endif; ?>

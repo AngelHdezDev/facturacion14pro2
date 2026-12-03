@@ -1,6 +1,6 @@
 # Facturación 14
 
-Portal de Sistema 14 para cuentas con rol **Cliente**. Incluye Movimientos asignados, Mi cartera, Facturas, Complementos de pago y Seguridad de la cuenta.
+Portal de Sistema 14 para cuentas con rol **Cliente**, **Administrador** o **Administrador B**. La consulta y emisión de documentos se limitan a la cartera y las empresas relacionadas con cada cuenta.
 
 ## Configuración
 

@@ -12,10 +12,10 @@ $activeCompany = $clientPortal->activeCompany();
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="5" y="6" width="14" height="14" rx="2"/><path d="M9 6V4h6v2m-6 5h6m-6 4h6"/></svg>
                 <span><?= e($activeCompany['razon'] ?? 'Todas mis empresas') ?></span>
             </a>
+            <button type="button" class="portal-search" data-global-search-open aria-label="Búsqueda general (Ctrl K)" aria-haspopup="dialog" aria-controls="global-search-dialog">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+            </button>
         <?php endif; ?>
-        <button type="button" class="portal-search" data-global-search-open aria-label="Búsqueda general (Ctrl K)" aria-haspopup="dialog" aria-controls="global-search-dialog">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-        </button>
         <details class="portal-account">
             <summary>
                 <span class="portal-avatar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></svg></span>

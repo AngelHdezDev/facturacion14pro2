@@ -196,7 +196,7 @@ function movement_repository(): MovementRepository
 
 function client_portal_access(): ?ClientPortalAccess
 {
-    if (!ClientPortalAccess::isClientRole((string) (current_user()['type'] ?? ''))) {
+    if (!ClientPortalAccess::canAccessRole((string) (current_user()['type'] ?? ''))) {
         return null;
     }
     static $access;

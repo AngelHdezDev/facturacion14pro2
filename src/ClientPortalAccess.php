@@ -20,9 +20,14 @@ final class ClientPortalAccess
     {
     }
 
-    public static function isClientRole(string $role): bool
+    public static function canAccessRole(string $role): bool
     {
-        return strtolower(trim($role)) === 'cliente';
+        return strtolower(trim($role)) === 'cliente' || self::isAdministratorRole($role);
+    }
+
+    public static function isAdministratorRole(string $role): bool
+    {
+        return in_array(strtolower(trim($role)), ['administrador', 'administrador_b'], true);
     }
 
     public static function load(PDO $pdo, int $userId, int $companyId = 0): self

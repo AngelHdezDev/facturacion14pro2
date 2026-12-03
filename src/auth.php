@@ -352,8 +352,8 @@ function auth_validate_session(): void
 
 function auth_establish_session(array $user, string $method): string
 {
-    if (!App\ClientPortalAccess::isClientRole((string) ($user['tipo'] ?? ''))) {
-        throw new RuntimeException('El portal está disponible para cuentas de cliente.');
+    if (!App\ClientPortalAccess::canAccessRole((string) ($user['tipo'] ?? ''))) {
+        throw new RuntimeException('El portal está disponible para cuentas de cliente y administrador.');
     }
 
     session_regenerate_id(true);
@@ -399,8 +399,8 @@ function auth_establish_session(array $user, string $method): string
 
 function auth_complete(array $user, string $method = 'password'): never
 {
-    if (!App\ClientPortalAccess::isClientRole((string) ($user['tipo'] ?? ''))) {
-        auth_render_login('password', 'El portal está disponible para cuentas de cliente.');
+    if (!App\ClientPortalAccess::canAccessRole((string) ($user['tipo'] ?? ''))) {
+        auth_render_login('password', 'El portal está disponible para cuentas de cliente y administrador.');
     }
     redirect(auth_establish_session($user, $method));
 }
@@ -488,8 +488,8 @@ function handle_authentication(): void
             auth_render_login('password', 'El correo o la contraseña no son válidos.', $email);
         }
 
-        if (!App\ClientPortalAccess::isClientRole((string) ($user['tipo'] ?? ''))) {
-            auth_render_login('password', 'El portal está disponible para cuentas de cliente.');
+        if (!App\ClientPortalAccess::canAccessRole((string) ($user['tipo'] ?? ''))) {
+            auth_render_login('password', 'El portal está disponible para cuentas de cliente y administrador.');
         }
 
         if (auth_service()->requiresTwoFactor($user)) {
