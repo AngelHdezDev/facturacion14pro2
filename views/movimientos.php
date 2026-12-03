@@ -12,7 +12,6 @@
         $movementPerPageValue = '25';
         $movementPerPage = 25;
         $movementDocumentFilterLabels = [
-            'internal' => 'Interno',
             'document' => 'Con documento',
             'none' => 'Sin documento',
         ];
@@ -175,7 +174,23 @@
                             </details>
                         </div>
                     <?php endif; ?>
-                    <?php if ($movementKey === 'asignados'): ?><fieldset class="movement-document-filters"><legend>Tipo de relación</legend><div><?php foreach ($movementDocumentFilterLabels as $filterValue => $filterLabel): ?><?php $isDocumentSwitch = in_array($filterValue, ['document', 'none'], true); ?><label<?= $isDocumentSwitch ? ' class="is-switch"' : '' ?>><input type="checkbox" name="doc_filter[]" value="<?= e($filterValue) ?>" <?= in_array($filterValue, $movementDocumentFilters, true) ? 'checked' : '' ?><?= $isDocumentSwitch ? ' role="switch" data-document-switch' . ($movementTypeFilter === 'withdrawal' ? ' disabled aria-disabled="true"' : '') : '' ?>><?php if ($isDocumentSwitch): ?><span class="switch-track" aria-hidden="true"></span><?php endif; ?><span><?= e($filterLabel) ?></span></label><?php endforeach; ?></div><small>Con documento y Sin documento son excluyentes, aplican solo a depósitos y se desactivan al seleccionar Retiros.</small></fieldset><?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?>
+                        <fieldset class="movement-document-filters">
+                            <legend>Tipo de relación</legend>
+                            <div>
+                                <?php foreach ($movementDocumentFilterLabels as $filterValue => $filterLabel): ?>
+                                    <label class="is-switch">
+                                        <input type="checkbox" name="doc_filter[]" value="<?= e($filterValue) ?>" role="switch" data-document-switch
+                                            <?= in_array($filterValue, $movementDocumentFilters, true) ? 'checked' : '' ?>
+                                            <?= $movementTypeFilter === 'withdrawal' ? 'disabled aria-disabled="true"' : '' ?>>
+                                        <span class="switch-track" aria-hidden="true"></span>
+                                        <span><?= e($filterLabel) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                            <small>Con documento y Sin documento son excluyentes, aplican solo a depósitos y se desactivan al seleccionar Retiros.</small>
+                        </fieldset>
+                    <?php endif; ?>
                     <?php if ($movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>
                     <?php if (!$movementListsAll): ?><button class="button<?= $movementKey === 'asignados' ? ' movement-filter-submit' : '' ?>" type="submit">Buscar</button><?php endif; ?>
                     <?php if ($movementKey === 'cartera' && ($movementSearch !== '' || $movementFrom !== '' || $movementTo !== '' || $movementDateType !== 'bank')): ?><a class="button subtle" href="?<?= e(http_build_query(['movement'=>'cartera','client'=>$movementClient['id'] ?? null])) ?>">Limpiar</a><?php endif; ?>
