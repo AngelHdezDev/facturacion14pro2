@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
-$providerUploadApi = ($_GET['provider_document'] ?? '') === 'upload' && count($_GET) === 1;
-$jsonRequest = $providerUploadApi || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
+$providerOperation = $_GET['provider_document'] ?? '';
+$providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
+$providerAutomationApi = in_array($providerOperation, ['download', 'delete'], true);
+$jsonRequest = $providerUploadApi || $providerAutomationApi || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
     ini_set('display_errors', '0');
 }
@@ -12,6 +14,11 @@ try {
     require_once __DIR__ . '/src/auth.php';
     require_once __DIR__ . '/src/webauthn.php';
     send_security_headers();
+    if ($providerAutomationApi) {
+        require_once __DIR__ . '/src/provider_document_api.php';
+        session_write_close();
+        handle_provider_document_api($providerOperation, provider_document_storage());
+    }
     handle_authentication($jsonRequest);
 } catch (Throwable $exception) {
     if (!$jsonRequest) {

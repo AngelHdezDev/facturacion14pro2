@@ -61,4 +61,60 @@ final class ProviderDocumentStorage
         }
         return $name;
     }
+
+    /** @return array{name: string, stream: resource, mime: string}|null */
+    public function open(string $relativePath): ?array
+    {
+        $file = $this->resolveFile($relativePath);
+        if ($file === null) {
+            return null;
+        }
+        $stream = @fopen($file, 'rb');
+        if ($stream === false) {
+            throw new RuntimeException('No fue posible abrir el documento.');
+        }
+        $name = basename($file);
+        $mime = match (pathinfo($name, PATHINFO_EXTENSION)) {
+            'pdf' => 'application/pdf',
+            'jpg' => 'image/jpeg',
+            'png' => 'image/png',
+        };
+        return ['name' => $name, 'stream' => $stream, 'mime' => $mime];
+    }
+
+    public function delete(string $relativePath): bool
+    {
+        $file = $this->resolveFile($relativePath);
+        if ($file === null) {
+            return false;
+        }
+        if (!@unlink($file)) {
+            clearstatcache(true, $file);
+            if (!file_exists($file)) {
+                return false;
+            }
+            throw new RuntimeException('No fue posible eliminar el documento.');
+        }
+        return true;
+    }
+
+    private function resolveFile(string $relativePath): ?string
+    {
+        $prefix = self::RELATIVE_ROOT . '/';
+        $name = substr($relativePath, strlen($prefix));
+        if (!str_starts_with($relativePath, $prefix)
+            || !preg_match('/^\d{8}-\d{6}-[a-f0-9]{32}\.(?:pdf|jpg|png)$/D', $name)) {
+            throw new UnexpectedValueException('La ruta debe ser la devuelta por la carga de csftemp.');
+        }
+        $root = realpath($this->root);
+        if ($root === false) {
+            return null;
+        }
+        $candidate = $root . DIRECTORY_SEPARATOR . $name;
+        $resolved = realpath($candidate);
+        if ($resolved === false || dirname($resolved) !== $root || is_link($candidate) || !is_file($resolved)) {
+            return null;
+        }
+        return $resolved;
+    }
 }

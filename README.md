@@ -21,3 +21,12 @@ El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/factur
 Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incluye el archivo en `provider_document` y el token del formulario en `csrf_token`, junto con la cookie de sesión del portal. Se admiten PDF, JPG y PNG de hasta 10 MB.
 
 La API responde con HTTP `201` y JSON con `ok: true` y `path`. Los archivos se guardan directamente en `storage/10.io/csftemp/`. La ruta se devuelve relativa al proyecto. Los errores se devuelven como JSON con `ok: false` y `message`.
+
+### Descargar y eliminar desde n8n
+
+Configura `FACTURACION_PROVIDER_API_TOKEN` en el servidor con un secreto aleatorio de al menos 32 caracteres. En n8n, guárdalo como credencial y envíalo en la cabecera `Authorization: Bearer <token>`. Estas dos operaciones no usan la sesión del portal.
+
+- **Descargar:** `GET index.php?provider_document=download`. Devuelve el archivo adjunto.
+- **Eliminar:** `DELETE index.php?provider_document=delete`. Devuelve HTTP `200` y JSON con `ok: true` y `path`. Si el archivo ya no existe, devuelve `404`.
+
+En ambos casos, envía el valor exacto de `path` recibido en la carga como parámetro de consulta `path`. Deja que el nodo HTTP Request de n8n codifique el parámetro. El token permite operar sobre los documentos de `csftemp`; mantenlo en el servidor y en las credenciales de n8n.

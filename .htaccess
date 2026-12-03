@@ -7,6 +7,7 @@ DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^index\.php$ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
     RewriteRule ^(?:config|src|views|vendor|storage|tests)(?:/|$) - [F,L,NC]
 </IfModule>
 
