@@ -41,9 +41,9 @@ final class ClientPortalAccess
     public static function allowsRoute(array $query, string $method): bool
     {
         foreach ([
-            'movement' => [['asignados', 'cartera'], ['GET'], 'client q from to date_type movement_type doc_filter company_exclude per_page page'],
-            'invoice' => [['list', 'create', 'complements'], ['GET', 'POST'], 'id q from to pending automatic page export payment_id data client company'],
-            'complement' => [['list', 'create', 'detail'], ['GET', 'POST'], 'id q from to page export payment_id invoice_id data client company_id lookup_mode uuid receiver_id'],
+            'movement' => [['asignados', 'cartera'], ['GET'], 'client q from to date_type movement_type doc_filter company_exclude per_page page capture_movement'],
+            'invoice' => [['list', 'create', 'complements'], ['GET', 'POST'], 'id q from to pending automatic page export payment_id data client company return_movement'],
+            'complement' => [['list', 'create', 'detail'], ['GET', 'POST'], 'id q from to page export payment_id invoice_id data client company_id lookup_mode uuid receiver_id return_movement'],
             'document' => [['invoice_pdf', 'invoice_xml', 'invoice_pre_xml', 'complement_pdf', 'complement_xml'], ['GET'], 'id'],
             'invoice_email' => [['1'], ['POST'], ''],
             'complement_email' => [['1'], ['POST'], ''],

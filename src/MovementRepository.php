@@ -10,6 +10,9 @@ use Throwable;
 
 final class MovementRepository
 {
+    private const ASSIGNED_PAYMENT_CONDITION = "p.status = 'asignado' AND p.tipo_movimiento <> 'Abono por comisión'
+        AND p.banco <> 'STP' AND p.banco <> '99' AND COALESCE(p.id_factura, 0) <> 2";
+
     public function __construct(private readonly PDO $pdo, private readonly ClientPortalAccess $portal)
     {
     }
@@ -41,7 +44,7 @@ final class MovementRepository
         $documentFilters = $view === 'asignados'
             ? array_values(array_unique(array_intersect(
                 array_map('strval', $documentFilters),
-                ['internal', 'document', 'none']
+                ['document', 'none']
             )))
             : [];
         if (in_array('document', $documentFilters, true)
@@ -72,9 +75,9 @@ final class MovementRepository
         $supportsDateRange = in_array($view, ['cartera', 'asignados'], true);
         $dateFrom = $supportsDateRange ? self::dateFilterValue($dateFrom) : '';
         $dateTo = $supportsDateRange ? self::dateFilterValue($dateTo) : '';
-        $dateType = $view === 'cartera' && in_array($dateType, ['bank', 'assigned'], true)
+        $dateType = $supportsDateRange && in_array($dateType, ['bank', 'assigned'], true)
             ? $dateType
-            : 'assigned';
+            : ($view === 'asignados' ? 'assigned' : 'bank');
         $dateColumn = $dateType === 'bank' ? 'fecha_banco' : 'fecha_asignacion';
         if ($dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
             [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
@@ -133,7 +136,12 @@ final class MovementRepository
             $conditions[] = $dateColumn . ' < DATE_ADD(:date_to, INTERVAL 1 DAY)';
             $params['date_to'] = $dateTo;
         }
-        if ($search !== '') {
+        $search = trim($search);
+        if ($view === 'asignados' && preg_match('/^"([^"]*)"$/sD', $search, $quoted)) {
+            $conditions[] = "LOCATE(CONVERT(:client_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                CONVERT(COALESCE(cliente, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci) > 0";
+            $params['client_name'] = $quoted[1];
+        } elseif ($search !== '') {
             $searchColumns = implode(', ', array_map([$this, 'identifier'], $searchableColumns));
             $textSearch = "CONCAT_WS(' ', {$searchColumns}) LIKE :search";
             $amount = self::moneySearchValue($search);
@@ -194,8 +202,8 @@ final class MovementRepository
             if (array_key_exists('__detalle', $row)) {
                 $row['detalles'] = Movements::uniqueDetailText(
                     $row['__detalle'],
-                    $row['__descripcion'],
                     $row['__descripcion_detallada'],
+                    $row['__descripcion'],
                 );
                 unset($row['__detalle'], $row['__descripcion'], $row['__descripcion_detallada']);
             }
@@ -224,12 +232,26 @@ final class MovementRepository
         $companyCondition = $this->portal->companyCondition('e.id');
         $scope = " AND EXISTS (
             SELECT 1 FROM pagos p LEFT JOIN captura c ON c.id = p.id_captura
-            WHERE p.nombre = :wallet AND p.status = 'asignado' AND COALESCE(c.razon, p.empresa) = e.id
+            WHERE p.nombre = :wallet AND " . self::ASSIGNED_PAYMENT_CONDITION . " AND COALESCE(c.razon, p.empresa) = e.id
         )";
         $query = $this->pdo->prepare("SELECT e.id, e.razon FROM empresas e
-            WHERE e.comodin = 0 AND e.id <> 99 AND {$companyCondition}{$scope} ORDER BY e.razon ASC, e.id ASC");
+            WHERE {$companyCondition}{$scope} ORDER BY e.razon ASC, e.id ASC");
         $query->execute(['wallet' => $walletId]);
         return $query->fetchAll();
+    }
+
+    public function bankCaptureForMovement(int $paymentId): ?array
+    {
+        $scope = $this->portal->scope('p.nombre', 'CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED)');
+        $query = $this->pdo->prepare("SELECT c.id, c.fecha, c.hora, e.razon AS empresa,
+                b.nombre_corto AS cuenta, p.id AS movement_id, p.monto, p.banco
+            FROM pagos p
+            INNER JOIN captura c ON c.id = p.id_captura
+            LEFT JOIN empresas e ON e.id = COALESCE(c.razon, p.empresa)
+            LEFT JOIN bancos b ON b.id = c.nombre_corto
+            WHERE p.id = :id AND " . self::ASSIGNED_PAYMENT_CONDITION . $scope);
+        $query->execute(['id' => $paymentId]);
+        return $query->fetch() ?: null;
     }
 
     private function attachPortfolioThirteenInvoices(array $rows): array
@@ -339,14 +361,6 @@ final class MovementRepository
         string $movementTypeFilter = ''
     ): array
     {
-        if ($movementTypeFilter === 'withdrawal') {
-            $documentFilters = array_values(array_filter(
-                $documentFilters,
-                static fn (string $filter): bool => !in_array($filter, ['document', 'none'], true)
-            ));
-        } elseif (array_intersect(['document', 'none'], $documentFilters) !== []) {
-            $movementTypeFilter = 'deposit';
-        }
         $accountStatementReference = $view === 'sin-asignar'
             ? 'cec.referencia AS referencia,'
             : '';
@@ -356,7 +370,6 @@ final class MovementRepository
         $documentConditions = [];
         foreach ($documentFilters as $documentFilter) {
             $documentConditions[] = match ($documentFilter) {
-                'internal' => "p.nombre = '13'",
                 'document' => "(COALESCE(p.id_factura, 0) > 0
                     OR (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
                         AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0))",
@@ -374,10 +387,7 @@ final class MovementRepository
             'withdrawal' => " AND p.tipo_movimiento = 'Retiro'",
             default => '',
         };
-        $assignedMarkerCondition = $view === 'asignados'
-            ? ' AND COALESCE(p.id_factura, 0) <> 2'
-            : '';
-        $base = "SELECT p.id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
+        $base = "SELECT p.id, c.id AS bank_capture_id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
                         client_balance.facturas_vivas AS pending_invoice_count,
                         CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED) AS company_id,
                         COALESCE(e.razon, p.empresa) AS empresa, cl.nombre AS cliente,
@@ -387,7 +397,7 @@ final class MovementRepository
                         p.detalle AS __detalle, p.descripcion AS __descripcion,
                         p.descripcion_detallada AS __descripcion_detallada,
                         CONCAT_WS(' ', p.detalle, p.descripcion, p.descripcion_detallada) AS detalles,
-                        COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_captura) AS fecha_banco,
+                        COALESCE(NULLIF(p.fecha_banco, ''), NULLIF(p.fecha_operacion, ''), p.fecha_captura) AS fecha_banco,
                         p.fecha_asignacion, u.nombre AS asigno
                  FROM pagos p
                  LEFT JOIN captura c ON c.id = p.id_captura
@@ -402,8 +412,7 @@ final class MovementRepository
 
         return match ($view) {
             'asignados' => [
-                $base . " WHERE p.status = 'asignado' AND p.tipo_movimiento <> 'Abono por comisión'
-                          AND p.banco <> 'STP' AND p.banco <> '99'" . $assignedMarkerCondition
+                $base . ' WHERE ' . self::ASSIGNED_PAYMENT_CONDITION
                     . $assignedDocumentCondition . $assignedMovementTypeCondition
                     . ($filterByClient ? '' : ' ORDER BY p.id DESC LIMIT 500'),
                 '`id` DESC',

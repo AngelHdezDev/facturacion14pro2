@@ -46,7 +46,7 @@ final class Movements
             $seen[$normalized] = true;
             $unique[] = $text;
         }
-        return implode(' ', $unique);
+        return implode(' · ', $unique);
     }
 
     public static function invoiceDocumentId(mixed $value): int

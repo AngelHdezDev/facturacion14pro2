@@ -4,14 +4,15 @@
         [$movementFrom, $movementTo] = in_array($movementKey, ['cartera', 'asignados'], true)
             ? filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '')
             : ['', ''];
-        $movementDateType = $movementKey === 'cartera'
-            && (string) ($_GET['date_type'] ?? 'bank') === 'assigned'
-                ? 'assigned'
-                : 'bank';
+        $defaultMovementDateType = $movementKey === 'asignados' ? 'assigned' : 'bank';
+        $requestedMovementDateType = $_GET['date_type'] ?? $defaultMovementDateType;
+        $movementDateType = in_array($requestedMovementDateType, ['bank', 'assigned'], true)
+            ? $requestedMovementDateType : $defaultMovementDateType;
         $requestedMovementPerPage = strtolower(trim((string) ($_GET['per_page'] ?? '25')));
         $movementPerPageValue = '25';
         $movementPerPage = 25;
         $movementDocumentFilterLabels = [
+            '' => 'Todos',
             'document' => 'Con documento',
             'none' => 'Sin documento',
         ];
@@ -27,7 +28,7 @@
         $movementDocumentFilters = $movementKey === 'asignados'
             ? array_values(array_unique(array_intersect(
                 array_map('strval', $requestedDocumentFilters),
-                array_keys($movementDocumentFilterLabels)
+                ['document', 'none']
             )))
             : [];
         if (in_array('document', $movementDocumentFilters, true)
@@ -43,19 +44,11 @@
                 ? $requestedMovementTypeFilter
                 : '';
         if ($movementTypeFilter === 'withdrawal') {
-            $movementDocumentFilters = array_values(array_filter(
-                $movementDocumentFilters,
-                static fn (string $filter): bool => !in_array($filter, ['document', 'none'], true)
-            ));
-        }
-        $movementDocumentFilterForcesDeposits = array_intersect(
-            ['document', 'none'],
-            $movementDocumentFilters
-        ) !== [];
-        if ($movementDocumentFilterForcesDeposits) {
+            $movementDocumentFilters = [];
+        } elseif ($movementDocumentFilters !== []) {
             $movementTypeFilter = 'deposit';
         }
-        $movementCompanies = $movementKey === 'asignados' && $clientPortal->activeCompany() === null
+        $movementCompanies = $movementKey === 'asignados'
             ? movement_repository()->companiesForFilter()
             : [];
         $validMovementCompanyIds = array_map(
@@ -113,15 +106,19 @@
         $movementPaginationQuery = [
             'movement' => $movementKey,
             'client' => $movementClient['id'] ?? null,
-            'q' => $movementSearch ?: null,
-            'doc_filter' => $movementKey === 'asignados' ? ($movementDocumentFilters ?: '') : null,
+            'q' => $movementSearch !== '' ? $movementSearch : null,
+            'doc_filter' => $movementKey === 'asignados' ? ($movementDocumentFilters[0] ?? '') : null,
             'movement_type' => $movementTypeFilter ?: null,
             'company_exclude' => $movementExcludedCompanies ?: null,
             'from' => $movementFrom ?: null,
             'to' => $movementTo ?: null,
-            'date_type' => $movementKey === 'cartera' ? $movementDateType : null,
+            'date_type' => $movementDateType,
             'per_page' => $movementSupportsFullPagination ? $movementPerPageValue : null,
         ];
+        $movementCurrentQuery = $movementPaginationQuery + ['page' => $movementResult['page']];
+        $movementReturnQuery = http_build_query($movementCurrentQuery);
+        $captureMovementId = $movementKey === 'asignados' ? filter_var($_GET['capture_movement'] ?? null, FILTER_VALIDATE_INT) : false;
+        $bankCapture = $captureMovementId > 0 ? movement_repository()->bankCaptureForMovement($captureMovementId) : null;
         $movementPageNumbers = [];
         if ($movementSupportsFullPagination && $movementPerPageValue !== 'all' && $movementResult) {
             $currentMovementPage = (int) $movementResult['page'];
@@ -141,16 +138,42 @@
             <p><?= e($movementClient ? 'Movimientos de la cartera ' . $movementClient['nombre'] . ' (#' . $movementClient['id'] . ').' : $movement['description']) ?></p>
         </section>
 
+        <?php if ($captureMovementId > 0): ?>
+            <section class="panel" id="captura-bancaria">
+                <div class="panel-heading">
+                    <h2><?= $bankCapture ? 'Captura bancaria #' . e($bankCapture['id']) : 'Captura bancaria no disponible' ?></h2>
+                    <a class="button" href="?<?= e($movementReturnQuery) ?>">Volver al listado</a>
+                </div>
+                <?php if ($bankCapture): ?>
+                    <div class="table-wrap"><table class="movement-table">
+                        <thead><tr><th>Movimiento</th><th>Empresa</th><th>Banco / cuenta</th><th>Fecha y hora de captura</th><th>Importe</th></tr></thead>
+                        <tbody><tr>
+                            <td>#<?= e($bankCapture['movement_id']) ?></td>
+                            <td><?= e($bankCapture['empresa']) ?></td>
+                            <td><?= e($bankCapture['banco']) ?> · <?= e($bankCapture['cuenta']) ?></td>
+                            <td><?= e(display_date($bankCapture['fecha'])) ?> <?= e($bankCapture['hora']) ?></td>
+                            <td><?= e(report_value($bankCapture['monto'], 'money')) ?></td>
+                        </tr></tbody>
+                    </table></div>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
         <section class="panel movement-panel<?= $movementKey === 'cartera' ? ' movement-panel-cartera' : '' ?>">
             <div class="panel-heading list-tools">
                 <div><p class="eyebrow">Movimientos</p><h2><?= number_format((int) $movementResult['total']) ?> movimientos</h2><p class="panel-copy"><?= $movementListsAll ? 'Total de movimientos pendientes' : ($movementSupportsFullPagination ? 'Total de resultados encontrados' : 'Resultados de la página actual') ?></p></div>
                 <form method="get" class="search<?= $movementKey === 'asignados' ? ' movement-filter-toolbar' : '' ?>"<?= $movementHasVisibleSearch ? ' data-visible-movement-search' : '' ?><?= $movementListsAll ? ' data-local-movement-search' : '' ?>>
                     <input type="hidden" name="movement" value="<?= e($movementKey) ?>">
-                    <?php if ($movementKey === 'asignados'): ?><input type="hidden" name="doc_filter[]" value=""><?php endif; ?>
                     <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
-                    <?php if ($movementKey === 'cartera'): ?><fieldset class="movement-date-type"><legend>Filtrar rango por</legend><div><label><input type="radio" name="date_type" value="bank" <?= $movementDateType === 'bank' ? 'checked' : '' ?>><span>Fecha de banco</span></label><label><input type="radio" name="date_type" value="assigned" <?= $movementDateType === 'assigned' ? 'checked' : '' ?>><span>Fecha de asignación</span></label></div></fieldset><label class="movement-date-filter"><span>Desde</span><input type="date" name="from" value="<?= e($movementFrom) ?>"></label><label class="movement-date-filter"><span>Hasta</span><input type="date" name="to" value="<?= e($movementTo) ?>"></label><?php endif; ?>
-                    <?php if ($movementKey === 'asignados'): ?><label class="movement-date-filter"><span>Fecha inicio</span><input type="date" name="from" value="<?= e($movementFrom) ?>" aria-label="Fecha de asignación inicial"></label><label class="movement-date-filter"><span>Fecha fin</span><input type="date" name="to" value="<?= e($movementTo) ?>" aria-label="Fecha de asignación final"></label><?php endif; ?>
+                    <fieldset class="movement-date-type">
+                        <legend>Filtrar rango por</legend>
+                        <div>
+                            <label><input type="radio" name="date_type" value="bank" <?= $movementDateType === 'bank' ? 'checked' : '' ?>><span>Fecha de banco</span></label>
+                            <label><input type="radio" name="date_type" value="assigned" <?= $movementDateType === 'assigned' ? 'checked' : '' ?>><span>Fecha de asignación</span></label>
+                        </div>
+                    </fieldset>
+                    <label class="movement-date-filter"><span>Desde</span><input type="date" name="from" value="<?= e($movementFrom) ?>"></label>
+                    <label class="movement-date-filter"><span>Hasta</span><input type="date" name="to" value="<?= e($movementTo) ?>"></label>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-type-filter"><span>Tipo de movimiento</span><select name="movement_type" data-movement-type-filter><?php foreach ($movementTypeFilterLabels as $filterValue => $filterLabel): ?><option value="<?= e($filterValue) ?>" <?= $movementTypeFilter === $filterValue ? 'selected' : '' ?>><?= e($filterLabel) ?></option><?php endforeach; ?></select></label><?php endif; ?>
                     <?php if ($movementKey === 'asignados' && $movementCompanies !== []): ?>
                         <?php $selectedMovementCompanyCount = count($movementCompanies) - count($movementExcludedCompanies); ?>
@@ -175,15 +198,14 @@
                         </div>
                     <?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?>
-                        <fieldset class="movement-document-filters">
-                            <legend>Tipo de relación</legend>
+                        <fieldset class="movement-date-type movement-document-type" data-movement-document-filter>
+                            <legend>Documento</legend>
                             <div>
                                 <?php foreach ($movementDocumentFilterLabels as $filterValue => $filterLabel): ?>
-                                    <label class="is-switch">
-                                        <input type="checkbox" name="doc_filter[]" value="<?= e($filterValue) ?>" role="switch" data-document-switch
-                                            <?= in_array($filterValue, $movementDocumentFilters, true) ? 'checked' : '' ?>
-                                            <?= $movementTypeFilter === 'withdrawal' ? 'disabled aria-disabled="true"' : '' ?>>
-                                        <span class="switch-track" aria-hidden="true"></span>
+                                    <label>
+                                        <input type="radio" name="doc_filter" value="<?= e($filterValue) ?>"
+                                            <?= ($movementDocumentFilters[0] ?? '') === $filterValue ? 'checked' : '' ?>
+                                            <?= $filterValue !== '' && $movementTypeFilter === 'withdrawal' ? 'disabled' : '' ?>>
                                         <span><?= e($filterLabel) ?></span>
                                     </label>
                                 <?php endforeach; ?>
@@ -252,10 +274,11 @@
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0
                             && !$movementClientHasPendingInvoices;
-                        $hasMovementContextMenu = !$isWithdrawalMovement
+                        $hasBankCapture = $movementKey === 'asignados' && (int) ($row['bank_capture_id'] ?? 0) > 0;
+                        $hasMovementContextMenu = $hasBankCapture || (!$isWithdrawalMovement
                             && ($displayMovementInvoiceId > 0
                                 || $movementComplementId > 0
-                                || ($canCreateMovementComplement || $canCreateMovementInvoice)); ?>
+                                || ($canCreateMovementComplement || $canCreateMovementInvoice))); ?>
                         <?php
                         $visibleMovementSearchText = '';
                         if ($movementHasVisibleSearch) {
@@ -281,7 +304,10 @@
                             $visibleMovementSearchText = implode(' ', $visibleMovementSearchValues);
                         }
                         ?>
-                        <tr<?= $hasMovementContextMenu ? ' data-record-row' : '' ?><?= $movementHasVisibleSearch ? ' data-visible-search-row data-visible-search-text="' . e($visibleMovementSearchText) . '"' : '' ?>>
+                        <tr<?= $hasMovementContextMenu ? ' data-record-row' : '' ?><?php if ($movementHasVisibleSearch): ?>
+                            data-visible-search-row data-visible-search-text="<?= e($visibleMovementSearchText) ?>"
+                            data-visible-search-client="<?= e($row['cliente'] ?? '') ?>" data-visible-search-amount="<?= e($row['monto'] ?? '') ?>"
+                        <?php endif; ?>>
                             <?php foreach ($movement['columns'] as $columnKey => $column): ?>
                                 <?php
                                 $columnConfig = is_array($column) ? $column : [];
@@ -325,7 +351,12 @@
                                 <td class="movement-action">
                                     <?php if ($hasMovementContextMenu): ?>
                                         <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del movimiento #<?= e($row['id']) ?>">•••</button>
-                                        <div class="record-action-source" hidden><?php if ($displayMovementInvoiceId > 0 || $movementComplementId > 0): ?><?php if ($displayMovementInvoiceId > 0): ?><a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?document=invoice_pdf&amp;id=<?= e($displayMovementInvoiceId) ?>" target="_blank" rel="noopener">Mostrar factura</a><?php endif; ?><?php if ($movementComplementId > 0): ?><a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?complement=detail&amp;id=<?= e($movementComplementId) ?>">Mostrar complemento</a><?php endif; ?><?php else: ?><?php if ($canCreateMovementInvoice): ?><a data-record-action data-action-label="Hacer factura" data-action-icon="document" href="?invoice=create&amp;payment_id=<?= e($row['id']) ?>">Hacer factura</a><?php endif; ?><?php if ($canCreateMovementComplement): ?><a data-record-action data-action-label="Hacer complemento" data-action-icon="receipt" href="?complement=create&amp;payment_id=<?= e($row['id']) ?>">Hacer complemento</a><?php elseif ($movementComplementUnavailableWithoutDocuments): ?><button type="button" disabled data-record-action data-action-disabled data-action-label="Hacer complemento (Sin documentos)" data-action-icon="receipt">Hacer complemento (Sin documentos)</button><?php endif; ?><?php endif; ?></div>
+                                        <div class="record-action-source" hidden>
+                                            <?php if ($hasBankCapture): ?>
+                                                <a data-record-action data-action-label="Ver captura" data-action-icon="document" href="?<?= e(http_build_query($movementCurrentQuery + ['capture_movement' => $row['id']])) ?>#captura-bancaria">Ver captura</a>
+                                            <?php endif; ?>
+                                            <?php if ($displayMovementInvoiceId > 0 || $movementComplementId > 0): ?><?php if ($displayMovementInvoiceId > 0): ?><a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?document=invoice_pdf&amp;id=<?= e($displayMovementInvoiceId) ?>" target="_blank" rel="noopener">Mostrar factura</a><?php endif; ?><?php if ($movementComplementId > 0): ?><a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?complement=detail&amp;id=<?= e($movementComplementId) ?>">Mostrar complemento</a><?php endif; ?><?php else: ?><?php if ($canCreateMovementInvoice): ?><a data-record-action data-action-label="Hacer factura" data-action-icon="document" href="?invoice=create&amp;payment_id=<?= e($row['id']) ?><?= $movementKey === 'asignados' ? '&amp;' . e(http_build_query(['return_movement' => $movementReturnQuery])) : '' ?>">Hacer factura</a><?php endif; ?><?php if ($canCreateMovementComplement): ?><a data-record-action data-action-label="Hacer complemento" data-action-icon="receipt" href="?complement=create&amp;payment_id=<?= e($row['id']) ?><?= $movementKey === 'asignados' ? '&amp;' . e(http_build_query(['return_movement' => $movementReturnQuery])) : '' ?>">Hacer complemento</a><?php elseif ($movementComplementUnavailableWithoutDocuments): ?><button type="button" disabled data-record-action data-action-disabled data-action-label="Hacer complemento (Sin documentos)" data-action-icon="receipt">Hacer complemento (Sin documentos)</button><?php endif; ?><?php endif; ?>
+                                        </div>
                                     <?php else: ?>
                                         <span aria-hidden="true">—</span>
                                     <?php endif; ?>

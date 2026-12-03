@@ -429,12 +429,25 @@
         const visibleMovementRows = Array.from(visibleMovementBody.querySelectorAll('[data-visible-search-row]'));
         const visibleMovementEmpty = visibleMovementBody.querySelector('[data-visible-search-empty]');
         const discardTimers = new Map();
-        const normalizeVisibleSearch = (value) => String(value || '')
+        const foldVisibleSearch = (value) => String(value || '')
             .normalize('NFD')
             .replace(/[\u0300-\u036f]/g, '')
-            .toLocaleLowerCase('es-MX')
+            .toLocaleLowerCase('es-MX');
+        const normalizeVisibleSearch = (value) => foldVisibleSearch(value)
             .replace(/\s+/g, ' ')
             .trim();
+        const movementSearchAmount = (input) => {
+            let amount = input.replace(/[\s$]/g, '');
+            if (/^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(amount)) {
+                amount = amount.replace(/,/g, '');
+            } else if (/^[+-]?\d{1,3}(?:\.\d{3})+,\d+$/.test(amount)) {
+                amount = amount.replace(/\./g, '').replace(',', '.');
+            } else if (/^[+-]?\d+,\d{1,2}$/.test(amount)) {
+                amount = amount.replace(',', '.');
+            }
+            return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(amount) && Number.isFinite(Number(amount))
+                ? Number(amount) : null;
+        };
         visibleMovementRows.forEach((row) => {
             row.dataset.normalizedVisibleSearch = normalizeVisibleSearch(row.dataset.visibleSearchText);
         });
@@ -463,12 +476,22 @@
             discardTimers.set(row, timer);
         };
         const filterVisibleMovements = () => {
-            const query = normalizeVisibleSearch(visibleMovementInput.value);
+            const input = visibleMovementInput.value.trim();
+            const quoted = /^"([^"]*)"$/.exec(input);
+            const query = normalizeVisibleSearch(input);
             const terms = query.split(' ').filter(Boolean);
+            const clientQuery = quoted ? foldVisibleSearch(quoted[1]) : null;
+            const amount = quoted ? null : movementSearchAmount(input);
+            const exactAmountRows = new Set();
             let matches = 0;
             visibleMovementRows.forEach((row) => {
                 const searchable = row.dataset.normalizedVisibleSearch || '';
-                const matchesRow = terms.length === 0 || terms.every((term) => searchable.includes(term));
+                const hasExactAmount = amount !== null && row.dataset.visibleSearchAmount !== ''
+                    && Number(row.dataset.visibleSearchAmount) === amount;
+                if (hasExactAmount) exactAmountRows.add(row);
+                const matchesRow = clientQuery !== null
+                    ? foldVisibleSearch(row.dataset.visibleSearchClient).includes(clientQuery)
+                    : hasExactAmount || terms.every((term) => searchable.includes(term));
                 if (matchesRow) {
                     matches += 1;
                     showVisibleMovementRow(row);
@@ -476,6 +499,13 @@
                     discardVisibleMovementRow(row);
                 }
             });
+            const sortedRows = [...exactAmountRows, ...visibleMovementRows.filter((row) => !exactAmountRows.has(row))];
+            let nextRow = visibleMovementEmpty;
+            for (let index = sortedRows.length - 1; index >= 0; index--) {
+                const row = sortedRows[index];
+                if (row.nextElementSibling !== nextRow) visibleMovementBody.insertBefore(row, nextRow);
+                nextRow = row;
+            }
             if (visibleMovementEmpty) visibleMovementEmpty.hidden = matches !== 0;
             if (visibleMovementStatus) {
                 visibleMovementStatus.textContent = localOnly
@@ -1775,32 +1805,21 @@
 })();
 (() => {
     const movementTypeFilter = document.querySelector('[data-movement-type-filter]');
-    const documentSwitches = Array.from(document.querySelectorAll('[data-document-switch]'));
+    const documentGroup = document.querySelector('[data-movement-document-filter]');
+    if (!movementTypeFilter || !documentGroup) return;
+    const documentOptions = Array.from(documentGroup.querySelectorAll('input[type="radio"]'));
     const syncDocumentFiltersWithMovementType = () => {
-        const withdrawalsSelected = movementTypeFilter?.value === 'withdrawal';
-        documentSwitches.forEach((documentSwitch) => {
-            if (withdrawalsSelected) documentSwitch.checked = false;
-            documentSwitch.disabled = withdrawalsSelected;
-            documentSwitch.setAttribute('aria-disabled', String(withdrawalsSelected));
+        const withdrawalsSelected = movementTypeFilter.value === 'withdrawal';
+        documentOptions.forEach((option) => {
+            option.disabled = withdrawalsSelected && option.value !== '';
+            if (withdrawalsSelected && option.value === '') option.checked = true;
         });
     };
-    movementTypeFilter?.addEventListener('change', syncDocumentFiltersWithMovementType);
+    movementTypeFilter.addEventListener('change', syncDocumentFiltersWithMovementType);
 
-    documentSwitches.forEach((input) => {
-        input.addEventListener('change', () => {
-            const group = input.closest('.movement-document-filters');
-            if (input.checked) {
-                group?.querySelectorAll('[data-document-switch]').forEach((other) => {
-                    if (other !== input) other.checked = false;
-                });
-            }
-            const hasDocumentFilter = Array.from(group?.querySelectorAll('[data-document-switch]') || [])
-                .some((documentSwitch) => documentSwitch.checked);
-            if (movementTypeFilter) {
-                if (hasDocumentFilter) movementTypeFilter.value = 'deposit';
-            }
-            syncDocumentFiltersWithMovementType();
-        });
+    documentGroup.addEventListener('change', (event) => {
+        if (event.target.value !== '') movementTypeFilter.value = 'deposit';
+        syncDocumentFiltersWithMovementType();
     });
     syncDocumentFiltersWithMovementType();
 })();

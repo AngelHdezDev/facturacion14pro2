@@ -1408,6 +1408,15 @@ textarea:focus {
     outline-offset: 1px;
 }
 
+.movement-document-type > div {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.movement-document-type input:disabled + span {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 .movement-type-filter {
     display: grid;
     gap: 4px;

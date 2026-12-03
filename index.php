@@ -182,6 +182,17 @@ $movements = App\ClientPortalAccess::movementModules();
 $movementKey = (string) ($_GET['movement'] ?? '');
 $movement = $movements[$movementKey] ?? null;
 $invoiceView = (string) ($_GET['invoice'] ?? '');
+$movementReturnUrl = null;
+if (is_string($_GET['return_movement'] ?? null)) {
+    parse_str($_GET['return_movement'], $movementReturn);
+    unset($movementReturn['capture_movement']);
+    if (($movementReturn['movement'] ?? '') === 'asignados'
+        && App\ClientPortalAccess::allowsRoute($movementReturn, 'GET')) {
+        $movementReturnUrl = '?' . http_build_query($movementReturn);
+    }
+}
+$withMovementReturn = static fn (string $route): string => $movementReturnUrl === null
+    ? $route : $route . '&' . http_build_query(['return_movement' => substr($movementReturnUrl, 1)]);
 $invoiceModule = in_array($invoiceView, ['list', 'create', 'complements'], true);
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
@@ -191,7 +202,7 @@ $canIssueFiscalDocuments = $hasWallet && $clientPortal->companies() !== [];
 if (!$canIssueFiscalDocuments && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['data'])
     && ($invoiceView === 'create' || $complementView === 'create')) {
     flash('error', 'Tu usuario no tiene empresas emisoras autorizadas.');
-    redirect($invoiceView === 'create' ? '?invoice=list' : '?complement=list');
+    redirect($movementReturnUrl ?? ($invoiceView === 'create' ? '?invoice=list' : '?complement=list'));
 }
 $securityView = (string) ($_GET['security'] ?? '');
 $securityModule = $securityView === 'passkeys';
@@ -335,14 +346,14 @@ try {
                         }
                         $previousComplementId = (int) ($_SESSION['complement_stamp_submissions'][$submission] ?? 0);
                         if ($previousComplementId > 0) {
-                            redirect('?complement=detail&id=' . $previousComplementId);
+                            redirect($withMovementReturn('?complement=detail&id=' . $previousComplementId));
                         }
                         ignore_user_abort(true);
                     }
                     $complementId = payment_complement_repository()->create($_POST);
                     if (!$stampOnSave) {
                         flash('success', 'Complemento #' . $complementId . ' guardado con sus facturas relacionadas. Quedó pendiente de timbrado.');
-                        redirect('?complement=detail&id=' . $complementId);
+                        redirect($withMovementReturn('?complement=detail&id=' . $complementId));
                     }
                     $_SESSION['complement_stamp_submissions'][$submission] = $complementId;
                     $_SESSION['complement_stamp_submissions'] = array_slice($_SESSION['complement_stamp_submissions'], -50, null, true);
@@ -358,7 +369,7 @@ try {
                     if (!$stampOnSave) throw $stampException;
                     flash('error', 'El complemento #' . $complementId . ' se guardó, pero no se pudo confirmar el timbrado. '
                         . $stampException->getMessage() . ' Revisa su estado antes de reintentar.');
-                    redirect('?complement=detail&id=' . $complementId);
+                    redirect($withMovementReturn('?complement=detail&id=' . $complementId));
                 }
                 $message = (string) $stampResult['message'];
                 try {
@@ -371,7 +382,7 @@ try {
                     $message .= ' El complemento quedó timbrado, pero el correo automático no pudo completarse: ' . $emailException->getMessage();
                 }
                 flash('success', $stampOnSave ? 'Complemento #' . $complementId . ' guardado. ' . $message : $message);
-                redirect($stampOnSave ? '?complement=detail&id=' . $complementId : '?complement=list');
+                redirect($withMovementReturn($stampOnSave ? '?complement=detail&id=' . $complementId : '?complement=list'));
             } elseif ($postAction === 'complement_delete') {
                 payment_complement_repository()->deletePending((int) ($_POST['id'] ?? 0));
                 flash('success', 'Complemento pendiente eliminado junto con sus relaciones.');
@@ -405,14 +416,14 @@ try {
                         }
                         $previousInvoiceId = (int) ($_SESSION['invoice_stamp_submissions'][$submission] ?? 0);
                         if ($previousInvoiceId > 0) {
-                            redirect('?invoice=list&q=' . $previousInvoiceId);
+                            redirect($withMovementReturn('?invoice=list&q=' . $previousInvoiceId));
                         }
                         ignore_user_abort(true);
                     }
                     $invoiceId = invoice_repository()->create($_POST, $operatorId);
                     if (!$stampOnSave) {
                         flash('success', 'Factura #' . $invoiceId . ' guardada con sus conceptos y relaciones. Quedó pendiente de timbrado.');
-                        redirect('?invoice=list');
+                        redirect($withMovementReturn('?invoice=list'));
                     }
                     $_SESSION['invoice_stamp_submissions'][$submission] = $invoiceId;
                     $_SESSION['invoice_stamp_submissions'] = array_slice($_SESSION['invoice_stamp_submissions'], -50, null, true);
@@ -428,7 +439,7 @@ try {
                     if (!$stampOnSave) throw $stampException;
                     flash('error', 'La factura #' . $invoiceId . ' se guardó, pero no se pudo confirmar el timbrado. '
                         . $stampException->getMessage() . ' Revisa su estado antes de reintentar.');
-                    redirect('?invoice=list&q=' . $invoiceId);
+                    redirect($withMovementReturn('?invoice=list&q=' . $invoiceId));
                 }
                 try {
                     $emailResult = invoice_email_service()->sendToInvoiceContact($invoiceId, $operatorId, true, true);
@@ -440,7 +451,7 @@ try {
                     $message .= ' La factura quedó timbrada, pero el correo automático no pudo completarse: ' . $emailException->getMessage();
                 }
                 flash('success', $stampOnSave ? 'Factura #' . $invoiceId . ' guardada. ' . $message : $message);
-                redirect($stampOnSave ? '?invoice=list&q=' . $invoiceId : '?invoice=list');
+                redirect($withMovementReturn($stampOnSave ? '?invoice=list&q=' . $invoiceId : '?invoice=list'));
             } elseif ($postAction === 'invoice_resend') {
                 $invoiceId = (int) ($_POST['id'] ?? 0);
                 $clientPortal->assertDocument('factura', $invoiceId);
@@ -473,7 +484,7 @@ try {
             $query[$parameter] = (int) $_GET[$parameter];
         }
     }
-    redirect('?' . http_build_query($query));
+    redirect($withMovementReturn('?' . http_build_query($query)));
 }
 $flash = take_flash();
 $complementPrefill = null;
@@ -503,7 +514,7 @@ if ($complementView === 'create' && isset($_GET['invoice_id'])) {
         $complementPaymentPrefill = payment_complement_repository()->paymentPrefill($sourcePaymentId);
     } catch (RuntimeException $exception) {
         flash('error', $exception->getMessage());
-        redirect('?movement=asignados');
+        redirect($movementReturnUrl ?? '?movement=asignados');
     }
 }
 if ($invoiceView === 'create' && isset($_GET['payment_id'])) {
@@ -512,7 +523,7 @@ if ($invoiceView === 'create' && isset($_GET['payment_id'])) {
         $invoicePaymentPrefill = invoice_repository()->paymentPrefill($sourcePaymentId);
     } catch (RuntimeException $exception) {
         flash('error', $exception->getMessage());
-        redirect('?movement=asignados');
+        redirect($movementReturnUrl ?? '?movement=asignados');
     }
 }
 $pageTitle = match (true) {
@@ -558,7 +569,11 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php else: ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
                 <?php if ($hasWallet && $complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
-                <?php if ($hasWallet && $movementKey !== 'asignados'): ?><a class="button" href="?movement=asignados"><?= $invoiceView === 'list' && $canIssueFiscalDocuments ? 'Facturar desde movimiento' : e($movements['asignados']['label']) ?></a><?php endif; ?>
+                <?php if ($movementReturnUrl !== null): ?>
+                    <a class="button" href="<?= e($movementReturnUrl) ?>">Volver a movimientos</a>
+                <?php elseif ($hasWallet && $movementKey !== 'asignados'): ?>
+                    <a class="button" href="?movement=asignados"><?= $invoiceView === 'list' && $canIssueFiscalDocuments ? 'Facturar desde movimiento' : e($movements['asignados']['label']) ?></a>
+                <?php endif; ?>
                 <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?invoice=create">+ Nueva factura</a>
                 <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
