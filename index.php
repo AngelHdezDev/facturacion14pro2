@@ -567,12 +567,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php if ($companyModule): ?>
                 <a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Volver a Facturas</a>
             <?php else: ?>
+                <?php $showInvoiceFromMovement = $invoiceView === 'list' && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
+                <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Facturar desde movimiento</a><?php endif; ?>
                 <?php if ($hasWallet && $complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
                 <?php if ($movementReturnUrl !== null): ?>
                     <a class="button" href="<?= e($movementReturnUrl) ?>">Volver a movimientos</a>
-                <?php elseif ($hasWallet && $movementKey !== 'asignados'): ?>
-                    <a class="button" href="?movement=asignados"><?= $invoiceView === 'list' && $canIssueFiscalDocuments ? 'Facturar desde movimiento' : e($movements['asignados']['label']) ?></a>
+                <?php elseif (!$showInvoiceFromMovement && $hasWallet && $movementKey !== 'asignados'): ?>
+                    <a class="button" href="?movement=asignados"><?= e($movements['asignados']['label']) ?></a>
                 <?php endif; ?>
                 <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?invoice=create">+ Nueva factura</a>
