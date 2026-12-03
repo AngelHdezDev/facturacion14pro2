@@ -100,7 +100,6 @@
             $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
-            $invoiceToggleAutomatic = array_replace($invoiceFilters, ['automatic' => $invoiceAutomaticOnly ? null : '1']);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null]);
             ?>
             <section class="report-intro"><p>Facturas guardadas en la tabla original, con emisor, receptor, relación de pago y estado fiscal.</p></section>
@@ -123,8 +122,7 @@
                         <label><span>Desde</span><input type="date" name="from" value="<?= e($invoiceFrom) ?>"></label>
                         <label><span>Hasta</span><input type="date" name="to" value="<?= e($invoiceTo) ?>"></label>
                         <button class="button" type="submit">Filtrar</button>
-                        <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver facturas pendientes (' . number_format($invoicePendingCount) . ')' ?></a>
-                        <a class="button<?= $invoiceAutomaticOnly ? ' primary' : '' ?>" href="?<?= e(http_build_query($invoiceToggleAutomatic)) ?>"><?= $invoiceAutomaticOnly ? 'Quitar filtro de automáticas' : 'Solo automáticas' ?></a>
+                        <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver prefacturas (' . number_format($invoicePendingCount) . ')' ?></a>
                         <a class="button" href="?<?= e(http_build_query($invoiceFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
                         <?php if ($invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
