@@ -431,6 +431,15 @@
     let editingInvoiceLine = null;
     let invoiceConceptPreviousFocus = null;
     let invoiceImportPreviousFocus = null;
+    const movementCompany = new URLSearchParams(window.location.search).get('movement_company');
+    const fiscalFormUrl = (module, data) => {
+        const url = new URL(window.location.href);
+        url.search = '';
+        url.searchParams.set(module, 'create');
+        url.searchParams.set('data', data);
+        if (movementCompany) url.searchParams.set('movement_company', movementCompany);
+        return url;
+    };
 
     const visibleMovementSearch = document.querySelector('[data-visible-movement-search]');
     const visibleMovementInput = visibleMovementSearch?.querySelector('[data-visible-movement-input]');
@@ -717,11 +726,12 @@
         }
         try {
             const parameter = type === 'receivers' ? 'client' : 'company';
-            const moduleQuery = isComplementReceiver ? 'complement=create' : 'invoice=create';
-            const companyQuery = isComplementReceiver
-                ? `&company_id=${encodeURIComponent(document.getElementById('complementCompany')?.value || '')}`
-                : '';
-            const response = await fetch(`?${moduleQuery}&data=${type}&${parameter}=${encodeURIComponent(id)}${companyQuery}`, {headers: {'Accept': 'application/json'}});
+            const url = fiscalFormUrl(isComplementReceiver ? 'complement' : 'invoice', type);
+            url.searchParams.set(parameter, id);
+            if (isComplementReceiver) {
+                url.searchParams.set('company_id', document.getElementById('complementCompany')?.value || '');
+            }
+            const response = await fetch(url, {headers: {'Accept': 'application/json'}});
             const result = await response.json();
             if (!response.ok || !result.ok) throw new Error('No fue posible cargar el catálogo.');
             select.innerHTML = '<option value="">Seleccionar…</option>';
@@ -1336,10 +1346,7 @@
             return false;
         }
         try {
-            const lookupUrl = new URL(window.location.href);
-            lookupUrl.search = '';
-            lookupUrl.searchParams.set('complement', 'create');
-            lookupUrl.searchParams.set('data', 'invoice');
+            const lookupUrl = fiscalFormUrl('complement', 'invoice');
             lookupUrl.searchParams.set('uuid', uuid);
             if (lookupMode === 'manual') {
                 lookupUrl.searchParams.set('lookup_mode', 'manual');
@@ -1538,10 +1545,7 @@
         pendingInvoicesSummary.textContent = '';
         pendingInvoicesBody.replaceChildren();
         try {
-            const url = new URL(window.location.href);
-            url.search = '';
-            url.searchParams.set('complement', 'create');
-            url.searchParams.set('data', 'pending_invoices');
+            const url = fiscalFormUrl('complement', 'pending_invoices');
             if (paymentId) url.searchParams.set('payment_id', paymentId);
             url.searchParams.set('company_id', companyId);
             url.searchParams.set('receiver_id', receiverId);

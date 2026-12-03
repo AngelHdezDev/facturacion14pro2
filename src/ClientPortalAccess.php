@@ -15,7 +15,7 @@ final class ClientPortalAccess
         private readonly PDO $pdo,
         private readonly int $userId,
         public readonly int $walletId,
-        private readonly int $requestedCompanyId = 0
+        private int $requestedCompanyId = 0
     )
     {
     }
@@ -40,6 +40,14 @@ final class ClientPortalAccess
 
     public static function allowsRoute(array $query, string $method): bool
     {
+        if (array_key_exists('movement_company', $query)) {
+            if (($query['invoice'] ?? '') !== 'create'
+                && !in_array($query['complement'] ?? '', ['create', 'detail'], true)
+                && ($query['document'] ?? '') !== 'invoice_pdf') {
+                return false;
+            }
+            unset($query['movement_company']);
+        }
         foreach ([
             'movement' => [['asignados', 'cartera'], ['GET'], 'client q from to date_type movement_type doc_filter company_exclude per_page page capture_movement'],
             'invoice' => [['list', 'create', 'complements'], ['GET', 'POST'], 'id q from to pending automatic page export payment_id data client company return_movement'],
@@ -133,6 +141,19 @@ final class ClientPortalAccess
         }
     }
 
+    public function selectCompanyForRequest(int $companyId): void
+    {
+        $this->assertCompany($companyId);
+        $this->requestedCompanyId = $companyId;
+    }
+
+    public function forAllAuthorizedCompanies(): self
+    {
+        $access = clone $this;
+        $access->requestedCompanyId = 0;
+        return $access;
+    }
+
     public function assertCompanyInContext(int $companyId): void
     {
         $this->assertCompany($companyId);
@@ -159,7 +180,7 @@ final class ClientPortalAccess
         return $companyColumn === null ? $scope : $scope . ' AND ' . $this->companyCondition($companyColumn);
     }
 
-    public function visibleDocumentIds(string $kind, array $ids): array
+    public function visibleDocumentCompanies(string $kind, array $ids): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
         if ($ids === []) {
@@ -169,9 +190,9 @@ final class ClientPortalAccess
         $visible = [];
         foreach (array_chunk($ids, 1000) as $batch) {
             $placeholders = implode(',', array_fill(0, count($batch), '?'));
-            $query = $this->pdo->prepare("SELECT id FROM {$table} WHERE id IN ({$placeholders})" . $this->scope('nombre', 'razon'));
+            $query = $this->pdo->prepare("SELECT id, razon FROM {$table} WHERE id IN ({$placeholders})" . $this->scope('nombre', 'razon'));
             $query->execute($batch);
-            $visible += array_fill_keys($query->fetchAll(PDO::FETCH_COLUMN), true);
+            $visible += $query->fetchAll(PDO::FETCH_KEY_PAIR);
         }
         return $visible;
     }

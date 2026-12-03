@@ -42,6 +42,25 @@ if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
     exit;
 }
 
+$movementCompanyId = null;
+if (isset($_GET['movement_company'])) {
+    $movementCompanyId = filter_var($_GET['movement_company'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    try {
+        $clientPortal->selectCompanyForRequest($movementCompanyId ?: 0);
+    } catch (RuntimeException $exception) {
+        http_response_code(403);
+        header('Cache-Control: no-store');
+        if (isset($_GET['data'])) {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE);
+        } else {
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo $exception->getMessage();
+        }
+        exit;
+    }
+}
+
 $companyModule = ($_GET['company_context'] ?? '') === 'select';
 if ($companyModule && $_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -191,8 +210,19 @@ if (is_string($_GET['return_movement'] ?? null)) {
         $movementReturnUrl = '?' . http_build_query($movementReturn);
     }
 }
-$withMovementReturn = static fn (string $route): string => $movementReturnUrl === null
-    ? $route : $route . '&' . http_build_query(['return_movement' => substr($movementReturnUrl, 1)]);
+$withMovementReturn = static function (string $route) use ($movementReturnUrl, $movementCompanyId): string {
+    $parameters = [];
+    if ($movementReturnUrl !== null) {
+        $parameters['return_movement'] = substr($movementReturnUrl, 1);
+    }
+    if ($movementCompanyId !== null) {
+        if (str_starts_with($route, '?invoice=list') || str_starts_with($route, '?complement=list')) {
+            return $movementReturnUrl ?? '?movement=asignados';
+        }
+        $parameters['movement_company'] = $movementCompanyId;
+    }
+    return $parameters === [] ? $route : $route . '&' . http_build_query($parameters);
+};
 $invoiceModule = in_array($invoiceView, ['list', 'create', 'complements'], true);
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
@@ -350,7 +380,7 @@ try {
                         }
                         ignore_user_abort(true);
                     }
-                    $complementId = payment_complement_repository()->create($_POST);
+                    $complementId = payment_complement_repository()->create($_POST, $movementCompanyId);
                     if (!$stampOnSave) {
                         flash('success', 'Complemento #' . $complementId . ' guardado con sus facturas relacionadas. Quedó pendiente de timbrado.');
                         redirect($withMovementReturn('?complement=detail&id=' . $complementId));
@@ -420,7 +450,7 @@ try {
                         }
                         ignore_user_abort(true);
                     }
-                    $invoiceId = invoice_repository()->create($_POST, $operatorId);
+                    $invoiceId = invoice_repository()->create($_POST, $operatorId, $movementCompanyId);
                     if (!$stampOnSave) {
                         flash('success', 'Factura #' . $invoiceId . ' guardada con sus conceptos y relaciones. Quedó pendiente de timbrado.');
                         redirect($withMovementReturn('?invoice=list'));

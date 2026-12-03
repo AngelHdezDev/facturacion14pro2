@@ -366,7 +366,7 @@ final class PaymentComplementRepository
         return $complement;
     }
 
-    public function create(array $input): int
+    public function create(array $input, ?int $movementCompanyId = null): int
     {
         $clientId = (int) ($input['client_id'] ?? 0);
         $receiverId = (int) ($input['receiver_id'] ?? 0);
@@ -415,6 +415,9 @@ final class PaymentComplementRepository
                 $paymentRow = $payment->fetch();
                 if (!$paymentRow) {
                     throw new RuntimeException('El movimiento de pago ya no está asignado o no está disponible.');
+                }
+                if ($movementCompanyId !== null && (int) $paymentRow['company_id'] !== $movementCompanyId) {
+                    throw new RuntimeException('El movimiento ya no pertenece a la empresa de esta operación.');
                 }
                 if (strcasecmp(trim((string) ($paymentRow['tipo_movimiento'] ?? '')), 'Retiro') === 0) {
                     throw new RuntimeException('Los retiros no se pueden relacionar con complementos de pago.');

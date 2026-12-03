@@ -244,7 +244,7 @@ final class MovementRepository
 
     public function bankCaptureForMovement(int $paymentId): ?array
     {
-        $scope = $this->portal->scope('p.nombre', 'CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED)');
+        $scope = $this->portal->forAllAuthorizedCompanies()->scope('p.nombre', 'CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED)');
         $query = $this->pdo->prepare("SELECT c.id, c.fecha, c.hora, e.razon AS empresa,
                 b.nombre_corto AS cuenta, p.id AS movement_id, p.monto, p.banco
             FROM pagos p

@@ -256,7 +256,7 @@ final class InvoiceRepository
         return $invoice;
     }
 
-    public function create(array $input, int $operatorId): int
+    public function create(array $input, int $operatorId, ?int $movementCompanyId = null): int
     {
         $companyId = (int) ($input['company_id'] ?? 0);
         $clientId = (int) ($input['client_id'] ?? 0);
@@ -376,8 +376,13 @@ final class InvoiceRepository
                 $scope = $this->portal === null ? '' : " AND status = 'asignado'
                     AND tipo_movimiento <> 'Abono por comisión' AND banco NOT IN ('STP', '99')"
                     . $this->portal->scope('nombre');
+                $paymentParams = ['id' => $paymentId];
+                if ($movementCompanyId !== null) {
+                    $scope .= ' AND CAST(COALESCE((SELECT ca.razon FROM captura ca WHERE ca.id = pagos.id_captura), pagos.empresa) AS UNSIGNED) = :movement_company';
+                    $paymentParams['movement_company'] = $movementCompanyId;
+                }
                 $payment = $this->pdo->prepare('SELECT id, tipo_movimiento, id_factura, id_factura_res FROM pagos WHERE id = :id' . $scope . ' FOR UPDATE');
-                $payment->execute(['id' => $paymentId]);
+                $payment->execute($paymentParams);
                 $row = $payment->fetch();
                 if (!$row) {
                     throw new RuntimeException('El pago asociado no existe.');

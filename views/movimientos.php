@@ -79,7 +79,8 @@
         }
         $movementClientId = $clientPortal->walletId;
         $movementClient = $movementClientId ? movement_repository()->client($movementClientId) : null;
-        $movementActionCompanies = array_fill_keys(array_column($clientPortal->companiesInContext(), 'id'), true);
+        $movementAccess = $movementKey === 'asignados' ? $clientPortal->forAllAuthorizedCompanies() : $clientPortal;
+        $movementActionCompanies = array_fill_keys(array_column($movementAccess->companiesInContext(), 'id'), true);
         $movementHasVisibleSearch = in_array($movementKey, ['sin-asignar', 'asignados'], true);
         $movementResult = movement_repository()->page(
             $movementKey,
@@ -98,11 +99,11 @@
         $visibleMovementInvoices = $visibleMovementComplements = [];
         if ($clientPortal !== null) {
             $rows = $movementResult['rows'] ?? [];
-            $visibleMovementInvoices = $clientPortal->visibleDocumentIds('factura', array_merge(
+            $visibleMovementInvoices = $movementAccess->visibleDocumentCompanies('factura', array_merge(
                 array_column($rows, 'id_factura'),
                 array_column($rows, 'matched_invoice_id')
             ));
-            $visibleMovementComplements = $clientPortal->visibleDocumentIds('complemento', array_column($rows, 'id_factura_res'));
+            $visibleMovementComplements = $movementAccess->visibleDocumentCompanies('complemento', array_column($rows, 'id_factura_res'));
         }
         $movementPaginationQuery = [
             'movement' => $movementKey,
@@ -252,6 +253,13 @@
                         $movementPendingInvoiceCount = max(0, (int) ($row['pending_invoice_count'] ?? 0));
                         $movementClientHasPendingInvoices = $movementPendingInvoiceCount > 0;
                         $canAccessMovementCompany = isset($movementActionCompanies[(int) ($row['company_id'] ?? 0)]);
+                        $movementDocumentQuery = $movementKey === 'asignados'
+                            ? ['return_movement' => $movementReturnQuery]
+                            : [];
+                        $movementCreateQuery = $movementDocumentQuery + ['payment_id' => (int) $row['id']];
+                        if ($movementKey === 'asignados') {
+                            $movementCreateQuery['movement_company'] = (int) ($row['company_id'] ?? 0);
+                        }
                         ?>
                         <?php $canCreateMovementComplement = $canIssueFiscalDocuments && $canAccessMovementCompany
                             && !$isWithdrawalMovement
@@ -359,7 +367,27 @@
                                             <?php if ($hasBankCapture): ?>
                                                 <a data-record-action data-action-label="Ver captura" data-action-icon="document" href="?<?= e(http_build_query($movementCurrentQuery + ['capture_movement' => $row['id']])) ?>#captura-bancaria">Ver captura</a>
                                             <?php endif; ?>
-                                            <?php if ($displayMovementInvoiceId > 0 || $movementComplementId > 0): ?><?php if ($displayMovementInvoiceId > 0): ?><a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?document=invoice_pdf&amp;id=<?= e($displayMovementInvoiceId) ?>" target="_blank" rel="noopener">Mostrar factura</a><?php endif; ?><?php if ($movementComplementId > 0): ?><a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?complement=detail&amp;id=<?= e($movementComplementId) ?>">Mostrar complemento</a><?php endif; ?><?php else: ?><?php if ($canCreateMovementInvoice): ?><a data-record-action data-action-label="Hacer factura" data-action-icon="document" href="?invoice=create&amp;payment_id=<?= e($row['id']) ?><?= $movementKey === 'asignados' ? '&amp;' . e(http_build_query(['return_movement' => $movementReturnQuery])) : '' ?>">Hacer factura</a><?php endif; ?><?php if ($canCreateMovementComplement): ?><a data-record-action data-action-label="Hacer complemento" data-action-icon="receipt" href="?complement=create&amp;payment_id=<?= e($row['id']) ?><?= $movementKey === 'asignados' ? '&amp;' . e(http_build_query(['return_movement' => $movementReturnQuery])) : '' ?>">Hacer complemento</a><?php elseif ($movementComplementUnavailableWithoutDocuments): ?><button type="button" disabled data-record-action data-action-disabled data-action-label="Hacer complemento (Sin documentos)" data-action-icon="receipt">Hacer complemento (Sin documentos)</button><?php endif; ?><?php endif; ?>
+                                            <?php if ($displayMovementInvoiceId > 0 || $movementComplementId > 0): ?>
+                                                <?php if ($displayMovementInvoiceId > 0): ?>
+                                                    <?php $invoiceLink = ['document' => 'invoice_pdf', 'id' => $displayMovementInvoiceId]; ?>
+                                                    <?php if ($movementKey === 'asignados') $invoiceLink['movement_company'] = $visibleMovementInvoices[$displayMovementInvoiceId]; ?>
+                                                    <a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?<?= e(http_build_query($invoiceLink)) ?>" target="_blank" rel="noopener">Mostrar factura</a>
+                                                <?php endif; ?>
+                                                <?php if ($movementComplementId > 0): ?>
+                                                    <?php $complementLink = ['complement' => 'detail', 'id' => $movementComplementId] + $movementDocumentQuery; ?>
+                                                    <?php if ($movementKey === 'asignados') $complementLink['movement_company'] = $visibleMovementComplements[$movementComplementId]; ?>
+                                                    <a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?<?= e(http_build_query($complementLink)) ?>">Mostrar complemento</a>
+                                                <?php endif; ?>
+                                            <?php else: ?>
+                                                <?php if ($canCreateMovementInvoice): ?>
+                                                    <a data-record-action data-action-label="Hacer factura" data-action-icon="document" href="?<?= e(http_build_query(['invoice' => 'create'] + $movementCreateQuery)) ?>">Hacer factura</a>
+                                                <?php endif; ?>
+                                                <?php if ($canCreateMovementComplement): ?>
+                                                    <a data-record-action data-action-label="Hacer complemento" data-action-icon="receipt" href="?<?= e(http_build_query(['complement' => 'create'] + $movementCreateQuery)) ?>">Hacer complemento</a>
+                                                <?php elseif ($movementComplementUnavailableWithoutDocuments): ?>
+                                                    <button type="button" disabled data-record-action data-action-disabled data-action-label="Hacer complemento (Sin documentos)" data-action-icon="receipt">Hacer complemento (Sin documentos)</button>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
                                         </div>
                                     <?php else: ?>
                                         <span aria-hidden="true">—</span>
