@@ -1,4 +1,25 @@
-        <?php if ($invoiceView === 'create'): ?>
+        <?php if ($invoiceView === 'provider-upload'): ?>
+            <section class="panel invoice-form-panel">
+                <div class="panel-heading">
+                    <h2>Documento del proveedor</h2>
+                    <a class="button" href="?invoice=list">Volver a Facturas</a>
+                </div>
+                <form method="post" action="?invoice=provider-upload" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="provider_upload">
+                    <div class="form-grid invoice-header-grid">
+                        <label class="field">
+                            <span>Selecciona un archivo</span>
+                            <input type="file" name="provider_document" accept="application/pdf,image/jpeg,image/png" aria-describedby="provider-document-help" required>
+                            <small id="provider-document-help">PDF, JPG o PNG. Máximo 10 MB.</small>
+                        </label>
+                        <div class="panel-actions">
+                            <button type="submit" class="button primary">Guardar documento</button>
+                        </div>
+                    </div>
+                </form>
+            </section>
+        <?php elseif ($invoiceView === 'create'): ?>
             <?php
             $invoiceData = invoice_repository()->formData();
             $invoiceInitialCompanyId = (int) ($invoicePaymentPrefill['company_id'] ?? 0);

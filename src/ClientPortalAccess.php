@@ -41,6 +41,9 @@ final class ClientPortalAccess
 
     public static function allowsRoute(array $query, string $method): bool
     {
+        if (($query['invoice'] ?? '') === 'provider-upload') {
+            return in_array($method, ['GET', 'POST'], true) && count($query) === 1;
+        }
         if (array_key_exists('movement_company', $query)) {
             if (($query['invoice'] ?? '') !== 'create'
                 && !(($query['invoice'] ?? '') === 'list' && $method === 'POST' && isset($query['payment_id'], $query['id']))

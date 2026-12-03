@@ -255,12 +255,16 @@ $withMovementReturn = static function (string $route) use ($movementReturnUrl, $
     }
     return $parameters === [] ? $route : $route . '&' . http_build_query($parameters);
 };
-$invoiceModule = in_array($invoiceView, ['list', 'create', 'complements'], true);
+$invoiceModule = in_array($invoiceView, ['list', 'create', 'complements', 'provider-upload'], true);
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
 $canIssueFiscalDocuments = $hasWallet && ($movementPaymentId !== null || $clientPortal->companies() !== []);
+if ($invoiceView === 'provider-upload' && !$canIssueFiscalDocuments) {
+    http_response_code(403);
+    exit('Tu cuenta no tiene acceso a la carga de documentos de proveedor.');
+}
 if (!$canIssueFiscalDocuments && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['data'])
     && ($invoiceView === 'create' || $complementView === 'create')) {
     flash('error', 'Tu usuario no tiene empresas emisoras autorizadas.');
@@ -399,6 +403,15 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         verify_csrf();
         $postAction = (string) ($_POST['action'] ?? '');
+        if ($invoiceView === 'provider-upload') {
+            if ($postAction !== 'provider_upload') {
+                throw new RuntimeException('Acción de proveedor no permitida.');
+            }
+            $storage = new App\ProviderDocumentStorage(APP_ROOT . '/storage/10.io/proveedores');
+            $storage->store($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
+            flash('success', 'El documento de proveedor se guardó.');
+            redirect('?invoice=list');
+        }
         if ($movementPaymentId !== null) {
             $validMovementAction = match (true) {
                 $invoiceView === 'create' => $postAction === 'invoice_create'
@@ -612,6 +625,7 @@ $pageTitle = match (true) {
     $companyModule => 'Seleccionar empresa',
     $securityModule => 'Llaves de acceso',
     $invoiceView === 'create' => 'Crear factura',
+    $invoiceView === 'provider-upload' => 'Agregar proveedor',
     $invoiceView === 'complements' => 'Complementos asociados',
     $invoiceModule => 'Facturas',
     $complementView === 'create' => 'Nuevo complemento de pago',
@@ -660,6 +674,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <?php endif; ?>
                 <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?invoice=create">+ Nueva factura</a>
+                    <a class="button" href="?invoice=provider-upload">Agregar proveedor</a>
                 <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
                 <?php endif; ?>
