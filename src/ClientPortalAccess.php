@@ -133,16 +133,25 @@ final class ClientPortalAccess
         return $query->fetchAll();
     }
 
-    public function invoiceReceiverRfcs(int $issuerId): array
+    public function invoiceReceiverCompanies(int $issuerId): array
     {
         $this->assertCompanyInContext($issuerId);
-        $query = $this->pdo->prepare("SELECT DISTINCT UPPER(TRIM(e.rfc)) AS rfc
+        $query = $this->pdo->prepare("SELECT DISTINCT e.id, e.razon, UPPER(TRIM(COALESCE(e.rfc, ''))) AS rfc, ce.tipo_rel
             FROM cliente_empresa ce
             INNER JOIN empresas e ON e.id = ce.id_empresa
             WHERE ce.id_usuario = :user AND ce.tipo_rel IN (1, 2)
-              AND TRIM(COALESCE(e.rfc, '')) <> ''");
+            ORDER BY e.razon, e.id");
         $query->execute(['user' => $this->userId]);
-        return $query->fetchAll(PDO::FETCH_COLUMN);
+        $companies = $query->fetchAll();
+        foreach ($companies as $company) {
+            if ((int) $company['id'] === $issuerId && (int) $company['tipo_rel'] === 1) {
+                return [
+                    'companies' => $companies,
+                    'use_provider_profiles' => true,
+                ];
+            }
+        }
+        return ['companies' => $companies, 'use_provider_profiles' => false];
     }
 
     public function canIssue(int $companyId): bool

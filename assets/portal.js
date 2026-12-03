@@ -762,7 +762,13 @@
             }
             result.data.forEach((item) => {
                 const option = document.createElement('option');
-                option.value = item.id;
+                option.value = item.id ?? '';
+                if (isInvoiceReceiver && item.unavailable_reason) {
+                    option.textContent = [item.rfc, item.razon_social, item.unavailable_reason].filter(Boolean).join(' · ');
+                    option.disabled = true;
+                    select.appendChild(option);
+                    return;
+                }
                 if (type === 'receivers') {
                     const hasLiveDocuments = Number(item.documentos_vivos) > 0;
                     option.textContent = `${item.rfc} · ${item.razon_social} · ${item.clave_corta}${isComplementReceiver ? (hasLiveDocuments ? ` · ${Number(item.documentos_vivos)} documento(s) del RFC` : ' · Sin documentos para este RFC') : ''}`;
@@ -796,8 +802,13 @@
                 select.options[0].textContent = isInvoiceReceiver
                     ? 'No hay claves cortas permitidas para esta empresa emisora'
                     : 'No hay opciones disponibles';
-            } else if (isInvoiceReceiver && result.data.length === 1) {
-                select.value = String(result.data[0].id);
+            } else if (isInvoiceReceiver) {
+                const selectableReceivers = result.data.filter((item) => !item.unavailable_reason);
+                if (selectableReceivers.length === 1) {
+                    select.value = String(selectableReceivers[0].id);
+                } else if (selectableReceivers.length === 0) {
+                    select.options[0].textContent = 'No hay perfiles fiscales disponibles para los proveedores';
+                }
             }
             if (isInvoiceReceiver) select.dispatchEvent(new Event('change', {bubbles: true}));
         } catch (error) {

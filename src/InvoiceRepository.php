@@ -201,20 +201,75 @@ final class InvoiceRepository
     public function receivers(int $clientId, int $issuerId): array
     {
         $this->portal?->assertWallet($clientId);
-        $rfcs = $this->portal?->invoiceReceiverRfcs($issuerId);
-        if ($rfcs === []) {
-            return [];
-        }
+        $policy = $this->portal?->invoiceReceiverCompanies($issuerId);
         $params = [$clientId];
         $sql = 'SELECT id, clave_corta, razon_social, rfc, cp, regimen_fiscal FROM claves_cortas WHERE id_cliente = ?';
-        if ($rfcs !== null) {
-            $placeholders = implode(', ', array_fill(0, count($rfcs), '?'));
-            $sql .= " AND UPPER(TRIM(rfc)) IN ({$placeholders})";
-            $params = [...$params, ...$rfcs];
+        if ($policy !== null) {
+            $rfcs = array_values(array_unique(array_filter(
+                array_column($policy['companies'], 'rfc'),
+                static fn (string $rfc): bool => $rfc !== ''
+            )));
+            if ($rfcs === []) {
+                $sql .= ' AND 1 = 0';
+            } else {
+                $placeholders = implode(', ', array_fill(0, count($rfcs), '?'));
+                $sql .= " AND UPPER(TRIM(rfc)) IN ({$placeholders})";
+                $params = [...$params, ...$rfcs];
+            }
         }
         $query = $this->pdo->prepare($sql . ' ORDER BY razon_social, id');
         $query->execute($params);
-        return $query->fetchAll();
+        $receivers = $query->fetchAll();
+        if (!empty($policy['use_provider_profiles'])) {
+            $providers = array_filter($policy['companies'], static fn (array $row): bool => (int) $row['tipo_rel'] === 2);
+            $receivers = [...$receivers, ...$this->providerReceiverProfiles($providers, $receivers)];
+        }
+        return $receivers;
+    }
+
+    private function providerReceiverProfiles(array $providers, array $walletReceivers): array
+    {
+        $walletRfcs = array_map(static fn (array $row): string => strtoupper(trim((string) $row['rfc'])), $walletReceivers);
+        $missingProviders = array_filter(
+            $providers,
+            static fn (array $company): bool => !in_array($company['rfc'], $walletRfcs, true)
+        );
+        $rfcs = array_values(array_unique(array_filter(array_column($missingProviders, 'rfc'))));
+        $profilesByRfc = [];
+        if ($rfcs !== []) {
+            $placeholders = implode(', ', array_fill(0, count($rfcs), '?'));
+            $query = $this->pdo->prepare("SELECT id, clave_corta, razon_social, rfc, cp, regimen_fiscal
+                FROM claves_cortas
+                WHERE UPPER(TRIM(rfc)) IN ({$placeholders})
+                  AND TRIM(clave_corta) <> '' AND TRIM(razon_social) <> ''
+                  AND TRIM(cp) REGEXP '^[0-9]{5}$' AND TRIM(regimen_fiscal) REGEXP '^[0-9]{3}$'
+                ORDER BY id");
+            $query->execute($rfcs);
+            foreach ($query->fetchAll() as $profile) {
+                $rfc = strtoupper(trim((string) $profile['rfc']));
+                $fiscalIdentity = [
+                    mb_strtoupper(trim((string) $profile['razon_social']), 'UTF-8'),
+                    trim((string) $profile['cp']),
+                    trim((string) $profile['regimen_fiscal']),
+                ];
+                // Si las claves duplicadas tienen los mismos datos fiscales, usa la de menor ID.
+                $profilesByRfc[$rfc][serialize($fiscalIdentity)] ??= $profile;
+            }
+        }
+
+        $receivers = [];
+        foreach ($missingProviders as $company) {
+            $profiles = $profilesByRfc[$company['rfc']] ?? [];
+            $receivers[] = count($profiles) === 1 ? reset($profiles) : [
+                'id' => null,
+                'razon_social' => $company['razon'],
+                'rfc' => $company['rfc'],
+                'unavailable_reason' => $profiles === []
+                    ? 'Sin clave corta con datos fiscales completos'
+                    : 'Hay claves cortas con datos fiscales distintos para este RFC',
+            ];
+        }
+        return $receivers;
     }
 
     public function concepts(int $companyId): array
@@ -270,7 +325,7 @@ final class InvoiceRepository
         $companyId = (int) ($input['company_id'] ?? 0);
         $clientId = (int) ($input['client_id'] ?? 0);
         $receiverId = (int) ($input['receiver_id'] ?? 0);
-        if (!in_array($receiverId, array_map('intval', array_column($this->receivers($clientId, $companyId), 'id')), true)) {
+        if ($receiverId <= 0 || !in_array($receiverId, array_map('intval', array_column($this->receivers($clientId, $companyId), 'id')), true)) {
             throw new RuntimeException('La razón social no está permitida para la empresa emisora seleccionada.');
         }
         $invoiceType = strtolower(trim((string) ($input['tipo_factura'] ?? $input['invoice_type'] ?? 'sencilla')));
