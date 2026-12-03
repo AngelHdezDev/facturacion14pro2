@@ -17,7 +17,7 @@ use App\XlsxExportService;
 const APP_ROOT = __DIR__ . '/..';
 const PORTAL_HOME = '?invoice=list';
 
-function load_env(string $path): void
+function load_env(string $path): array
 {
     if (!is_file($path) || !is_readable($path)) {
         throw new RuntimeException('No se encontró el archivo de configuración .env.');
@@ -28,6 +28,7 @@ function load_env(string $path): void
         throw new RuntimeException('No fue posible leer el archivo de configuración .env.');
     }
 
+    $values = [];
     foreach ($lines as $index => $line) {
         $line = trim($line);
         if ($line === '' || str_starts_with($line, '#') || str_starts_with($line, ';')) {
@@ -56,17 +57,17 @@ function load_env(string $path): void
             $value = str_replace(['\\' . $quote, '\\\\'], [$quote, '\\'], $value);
         }
 
-        if (getenv($key) === false) {
-            putenv($key . '=' . $value);
-            $_ENV[$key] = $value;
-            $_SERVER[$key] = $value;
-        }
+        $values[$key] ??= $value;
     }
+    return $values;
 }
 
 function env_value(string $key, ?string $default = null): string
 {
     $value = getenv($key);
+    if ($value === false && array_key_exists($key, APP_FILE_ENV)) {
+        return APP_FILE_ENV[$key];
+    }
     if ($value === false) {
         if ($default !== null) {
             return $default;
@@ -91,7 +92,7 @@ function complement_storage_root(): string
     return env_value('FACTURACION_COMPLEMENT_STORAGE', APP_ROOT . '/storage/fiscal/complements');
 }
 
-load_env(APP_ROOT . '/.env');
+define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));
 
 require_once APP_ROOT . '/vendor/autoload.php';
 

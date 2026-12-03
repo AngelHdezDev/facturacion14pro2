@@ -424,7 +424,7 @@ function auth_failure_delay(): void
     usleep(random_int(250_000, 450_000));
 }
 
-function handle_authentication(): void
+function handle_authentication(bool $expectJson = false): void
 {
     auth_validate_session();
     $authRoute = (string) ($_GET['auth'] ?? '');
@@ -440,6 +440,14 @@ function handle_authentication(): void
             redirect(PORTAL_HOME);
         }
         return;
+    }
+
+    if ($expectJson) {
+        http_response_code(401);
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo json_encode(['ok' => false, 'message' => 'Tu sesión terminó. Vuelve a ingresar para cargar el catálogo.'], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && $authRoute === 'login') {

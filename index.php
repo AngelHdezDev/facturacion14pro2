@@ -2,13 +2,27 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/src/bootstrap.php';
-require_once __DIR__ . '/src/auth.php';
-require_once __DIR__ . '/src/webauthn.php';
-
-send_security_headers();
-
-handle_authentication();
+$fiscalCatalogRequest = isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement']));
+if ($fiscalCatalogRequest) {
+    ini_set('display_errors', '0');
+}
+try {
+    require_once __DIR__ . '/src/bootstrap.php';
+    require_once __DIR__ . '/src/auth.php';
+    require_once __DIR__ . '/src/webauthn.php';
+    send_security_headers();
+    handle_authentication($fiscalCatalogRequest);
+} catch (Throwable $exception) {
+    if (!$fiscalCatalogRequest) {
+        throw $exception;
+    }
+    error_log('Inicio del catálogo fiscal: ' . $exception->getMessage());
+    http_response_code(500);
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    echo json_encode(['ok' => false, 'message' => 'El servidor no pudo iniciar la consulta fiscal.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 if (isset($_GET['webauthn'])) {
     handle_webauthn_endpoint((string) $_GET['webauthn']);
 }
@@ -333,11 +347,15 @@ if ($invoiceModule && isset($_GET['data'])) {
     header('Cache-Control: no-store');
     try {
         $data = match ((string) $_GET['data']) {
-            'receivers' => invoice_repository()->receivers((int) ($_GET['client'] ?? 0)),
+            'receivers' => invoice_repository()->receivers((int) ($_GET['client'] ?? 0), (int) ($_GET['company'] ?? 0)),
             'concepts' => invoice_repository()->concepts((int) ($_GET['company'] ?? 0)),
             default => throw new RuntimeException('Catálogo de facturación desconocido.'),
         };
-        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+    } catch (PDOException | JsonException $exception) {
+        error_log('Catálogo de facturación: ' . $exception->getMessage());
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'message' => 'No fue posible consultar el catálogo de facturación.'], JSON_UNESCAPED_UNICODE);
     } catch (RuntimeException $exception) {
         http_response_code(422);
         echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

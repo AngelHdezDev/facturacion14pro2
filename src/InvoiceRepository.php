@@ -188,23 +188,32 @@ final class InvoiceRepository
             throw new RuntimeException('El movimiento no tiene empresa y cliente válidos para crear la factura.');
         }
 
-        $receivers = $this->receivers((int) $payment['client_id']);
         return [
             'id' => (int) $payment['id'],
             'amount' => round(abs((float) $payment['monto']), 2),
             'client_id' => (int) $payment['client_id'],
             'company_id' => (int) $payment['company_id'],
-            'receiver_id' => count($receivers) === 1 ? (int) $receivers[0]['id'] : 0,
             'cliente' => (string) ($payment['cliente'] ?? ''),
             'empresa' => (string) ($payment['empresa'] ?? ''),
         ];
     }
 
-    public function receivers(int $clientId): array
+    public function receivers(int $clientId, int $issuerId): array
     {
         $this->portal?->assertWallet($clientId);
-        $query = $this->pdo->prepare('SELECT id, clave_corta, razon_social, rfc, cp, regimen_fiscal FROM claves_cortas WHERE id_cliente = :client ORDER BY razon_social');
-        $query->execute(['client' => $clientId]);
+        $rfcs = $this->portal?->invoiceReceiverRfcs($issuerId);
+        if ($rfcs === []) {
+            return [];
+        }
+        $params = [$clientId];
+        $sql = 'SELECT id, clave_corta, razon_social, rfc, cp, regimen_fiscal FROM claves_cortas WHERE id_cliente = ?';
+        if ($rfcs !== null) {
+            $placeholders = implode(', ', array_fill(0, count($rfcs), '?'));
+            $sql .= " AND UPPER(TRIM(rfc)) IN ({$placeholders})";
+            $params = [...$params, ...$rfcs];
+        }
+        $query = $this->pdo->prepare($sql . ' ORDER BY razon_social, id');
+        $query->execute($params);
         return $query->fetchAll();
     }
 
@@ -260,9 +269,10 @@ final class InvoiceRepository
     {
         $companyId = (int) ($input['company_id'] ?? 0);
         $clientId = (int) ($input['client_id'] ?? 0);
-        $this->portal?->assertWallet($clientId);
-        $this->portal?->assertCompanyInContext($companyId);
         $receiverId = (int) ($input['receiver_id'] ?? 0);
+        if (!in_array($receiverId, array_map('intval', array_column($this->receivers($clientId, $companyId), 'id')), true)) {
+            throw new RuntimeException('La razón social no está permitida para la empresa emisora seleccionada.');
+        }
         $invoiceType = strtolower(trim((string) ($input['tipo_factura'] ?? $input['invoice_type'] ?? 'sencilla')));
         if (!in_array($invoiceType, ['sencilla', 'completa'], true)) {
             throw new RuntimeException('Selecciona un tipo de factura válido.');
@@ -286,7 +296,7 @@ final class InvoiceRepository
         if (!in_array($statusPayment, ['Pagado', 'No Pagado'], true) || !in_array($voucherType, ['I', 'E', 'T', 'N', 'P'], true) || !in_array($retention, ['No', 'Si'], true)) {
             throw new RuntimeException('La configuración fiscal contiene valores no permitidos.');
         }
-        foreach (['empresa' => [$companyId, 'empresas'], 'cliente' => [$clientId, 'clientes'], 'razón social' => [$receiverId, 'claves_cortas'], 'método' => [$methodId, 'metodos_pago'], 'forma' => [$formId, 'formas_pago'], 'uso CFDI' => [$useId, 'catalogo_usos_cfdi'], 'moneda' => [$currencyId, 'catalogo_monedas']] as $label => [$id, $table]) {
+        foreach (['empresa' => [$companyId, 'empresas'], 'cliente' => [$clientId, 'clientes'], 'método' => [$methodId, 'metodos_pago'], 'forma' => [$formId, 'formas_pago'], 'uso CFDI' => [$useId, 'catalogo_usos_cfdi'], 'moneda' => [$currencyId, 'catalogo_monedas']] as $label => [$id, $table]) {
             if ($id <= 0 || !$this->exists($table, $id)) {
                 throw new RuntimeException('Selecciona un valor válido para ' . $label . '.');
             }
@@ -294,12 +304,6 @@ final class InvoiceRepository
         if ($invoiceType === 'sencilla' && in_array($this->catalogCodeById('formas_pago', 'clave', $formId), ['30', '99'], true)) {
             throw new RuntimeException('La factura sencilla PUE no permite las formas de pago 30 ni 99.');
         }
-        $receiver = $this->pdo->prepare('SELECT id FROM claves_cortas WHERE id = :id AND id_cliente = :client');
-        $receiver->execute(['id' => $receiverId, 'client' => $clientId]);
-        if (!$receiver->fetchColumn()) {
-            throw new RuntimeException('La razón social no pertenece al cliente seleccionado.');
-        }
-
         $conceptIds = (array) ($input['concept_id'] ?? []);
         $quantities = (array) ($input['quantity'] ?? []);
         $descriptions = (array) ($input['description'] ?? []);

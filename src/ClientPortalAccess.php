@@ -133,6 +133,18 @@ final class ClientPortalAccess
         return $query->fetchAll();
     }
 
+    public function invoiceReceiverRfcs(int $issuerId): array
+    {
+        $this->assertCompanyInContext($issuerId);
+        $query = $this->pdo->prepare("SELECT DISTINCT UPPER(TRIM(e.rfc)) AS rfc
+            FROM cliente_empresa ce
+            INNER JOIN empresas e ON e.id = ce.id_empresa
+            WHERE ce.id_usuario = :user AND ce.tipo_rel IN (1, 2)
+              AND TRIM(COALESCE(e.rfc, '')) <> ''");
+        $query->execute(['user' => $this->userId]);
+        return $query->fetchAll(PDO::FETCH_COLUMN);
+    }
+
     public function canIssue(int $companyId): bool
     {
         return $this->walletId > 0 && $companyId > 0

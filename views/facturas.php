@@ -3,14 +3,13 @@
             $invoiceData = invoice_repository()->formData();
             $invoiceInitialCompanyId = (int) ($invoicePaymentPrefill['company_id'] ?? 0);
             $invoiceInitialClientId = (int) ($invoicePaymentPrefill['client_id'] ?? $clientPortal->walletId);
-            $invoiceInitialReceiverId = (int) ($invoicePaymentPrefill['receiver_id'] ?? 0);
             $invoiceOnlyWallet = count($invoiceData['clients']) === 1 ? $invoiceData['clients'][0] : null;
             if (!$clientPortal->canIssue($invoiceInitialCompanyId)) {
                 $invoiceInitialCompanyId = !$invoicePaymentPrefill && count($invoiceData['companies']) === 1 ? (int) $invoiceData['companies'][0]['id'] : 0;
             }
             ?>
             <section class="report-intro"><p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p><span class="operation-badge">Guardado transaccional</span></section>
-            <form method="post" id="invoiceForm" data-confirm="¿Guardar esta factura y todos sus conceptos?" data-confirm-title="Confirmar factura"<?= $invoicePaymentPrefill ? ' data-prefill-receiver="' . e($invoiceInitialReceiverId) . '"' : '' ?>>
+            <form method="post" id="invoiceForm" data-confirm="¿Guardar esta factura y todos sus conceptos?" data-confirm-title="Confirmar factura">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_create">
                 <input type="hidden" name="stamp_submission" value="<?= e(bin2hex(random_bytes(16))) ?>">
                 <input type="hidden" name="tipo_factura" id="invoiceType" value="sencilla">
@@ -24,7 +23,7 @@
                         <?php else: ?>
                             <label class="field"><span>Cartera</span><select name="client_id" id="invoiceClient" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
                         <?php endif; ?>
-                        <label class="field"><span>Razón social / clave corta *</span><select name="receiver_id" id="invoiceReceiver" aria-describedby="invoiceReceiverRegime" required disabled><option value="">Selecciona primero un cliente…</option></select><small id="invoiceReceiverRegime" aria-live="polite"></small></label>
+                        <label class="field"><span>Razón social / clave corta *</span><select name="receiver_id" id="invoiceReceiver" aria-describedby="invoiceReceiverRegime" required disabled><option value="">Selecciona primero una empresa emisora…</option></select><small id="invoiceReceiverRegime" aria-live="polite"></small></label>
                         <label class="field" data-invoice-advanced hidden><span>Método de pago *</span><select name="method_id" id="invoiceMethod" required><?php foreach ($invoiceData['methods'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(strtoupper(trim((string) $item['clave']))) ?>" <?= strtoupper(trim((string) $item['clave'])) === 'PUE' ? 'selected' : '' ?>><?= e($item['clave']) ?> · <?= e($item['metodo_pago']) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Forma de pago *</span><select name="form_id" id="invoicePaymentForm" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['forms'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(str_pad(trim((string) $item['clave']), 2, '0', STR_PAD_LEFT)) ?>" <?= (int) $item['clave'] === 3 ? 'selected' : '' ?>><?= e(str_pad((string) $item['clave'], 2, '0', STR_PAD_LEFT)) ?> · <?= e($item['forma_pago']) ?></option><?php endforeach; ?></select></label>
                         <label class="field" data-invoice-advanced hidden><span>Uso CFDI *</span><select name="use_id" id="invoiceUse" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['uses'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(strtoupper(trim((string) $item['cod_sat']))) ?>" <?= strtoupper(trim((string) $item['cod_sat'])) === 'G03' ? 'selected' : '' ?>><?= e($item['cod_sat']) ?> · <?= e($item['uso_cfdi']) ?></option><?php endforeach; ?></select></label>

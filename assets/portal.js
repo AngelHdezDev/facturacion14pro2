@@ -715,8 +715,13 @@
         document.getElementById('invoiceTotal').textContent = invoiceMoney.format(subtotal + taxTotal - retainedTax);
     };
 
+    const invoiceCatalogRequests = new WeakMap();
     const loadInvoiceCatalog = async (type, id, select) => {
         const isComplementReceiver = type === 'receivers' && select?.id === 'complementReceiver';
+        const isInvoiceReceiver = select === invoiceReceiver;
+        invoiceCatalogRequests.get(select)?.abort();
+        const request = new AbortController();
+        invoiceCatalogRequests.set(select, request);
         select.disabled = true;
         if (type === 'concepts') {
             if (addInvoiceConcept) addInvoiceConcept.disabled = true;
@@ -724,8 +729,9 @@
         }
         select.innerHTML = '<option value="">Cargando…</option>';
         if (type === 'receivers') updateInvoiceReceiverRegime();
-        if (!id) {
-            select.innerHTML = `<option value="">Selecciona primero ${type === 'receivers' ? 'un cliente' : 'una empresa'}…</option>`;
+        if (!id || (isInvoiceReceiver && !invoiceCompany.value)) {
+            const prerequisite = !id && type === 'receivers' ? 'un cliente' : 'una empresa emisora';
+            select.innerHTML = `<option value="">Selecciona primero ${prerequisite}…</option>`;
             if (type === 'receivers') updateInvoiceReceiverRegime();
             return;
         }
@@ -735,10 +741,15 @@
             url.searchParams.set(parameter, id);
             if (isComplementReceiver) {
                 url.searchParams.set('company_id', document.getElementById('complementCompany')?.value || '');
+            } else if (isInvoiceReceiver) {
+                url.searchParams.set('company', invoiceCompany.value);
             }
-            const response = await fetch(url, {headers: {'Accept': 'application/json'}});
-            const result = await response.json();
-            if (!response.ok || !result.ok) throw new Error('No fue posible cargar el catálogo.');
+            const response = await fetch(url, {headers: {'Accept': 'application/json'}, signal: request.signal});
+            const result = await response.json().catch(() => null);
+            if (request.signal.aborted) return;
+            if (!response.ok || !result?.ok || !Array.isArray(result.data)) {
+                throw new Error(result?.message || 'No fue posible cargar el catálogo. Recarga la página e inténtalo de nuevo.');
+            }
             select.innerHTML = '<option value="">Seleccionar…</option>';
             let liveReceiverGroup = null;
             let unavailableReceiverGroup = null;
@@ -781,9 +792,16 @@
                 if (addInvoiceConcept) addInvoiceConcept.disabled = result.data.length === 0;
                 if (importInvoiceCapture) importInvoiceCapture.disabled = result.data.length === 0;
             }
-            if (result.data.length === 0) select.options[0].textContent = 'No hay opciones disponibles';
-            if (type === 'receivers') updateInvoiceReceiverRegime();
+            if (result.data.length === 0) {
+                select.options[0].textContent = isInvoiceReceiver
+                    ? 'No hay claves cortas permitidas para esta empresa emisora'
+                    : 'No hay opciones disponibles';
+            } else if (isInvoiceReceiver && result.data.length === 1) {
+                select.value = String(result.data[0].id);
+            }
+            if (isInvoiceReceiver) select.dispatchEvent(new Event('change', {bubbles: true}));
         } catch (error) {
+            if (request.signal.aborted) return;
             select.innerHTML = '<option value="">Error al cargar</option>';
             if (type === 'concepts') {
                 if (addInvoiceConcept) addInvoiceConcept.disabled = true;
@@ -804,6 +822,7 @@
         if (invoiceConceptModal && !invoiceConceptModal.hidden) closeInvoiceConceptModal();
         if (invoiceImportModal && !invoiceImportModal.hidden) closeInvoiceImportModal();
         loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept);
+        loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
         invoiceLines.querySelectorAll('tr[data-invoice-line]').forEach((row) => row.remove());
         if (!invoiceLines.querySelector('.invoice-empty')) {
             const empty = document.createElement('tr');
@@ -815,17 +834,8 @@
     });
 
     if (invoiceForm && invoiceClient?.value) {
-        Promise.all([
-            loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver),
-            loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept),
-        ]).then(() => {
-            const receiverId = invoiceForm.dataset.prefillReceiver || '';
-            const receiverExists = Array.from(invoiceReceiver?.options || []).some((option) => option.value === receiverId);
-            if (receiverId && receiverExists) {
-                invoiceReceiver.value = receiverId;
-                invoiceReceiver.dispatchEvent(new Event('change', {bubbles: true}));
-            }
-        });
+        loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
+        loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept);
     }
     if (invoiceForm) syncInvoiceType();
 
