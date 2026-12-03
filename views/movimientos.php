@@ -390,9 +390,20 @@
                                             <?php endif; ?>
                                         </div>
                                     <?php elseif ($movementKey === 'asignados'): ?>
-                                        <span class="movement-cell-secondary"><?= $canAccessMovementCompany
-                                            ? 'Sin acciones pendientes'
-                                            : 'Sin acciones disponibles' ?></span>
+                                        <?php
+                                        $movementActionReason = match (true) {
+                                            $isWithdrawalMovement => 'Los retiros no generan facturas ni complementos.',
+                                            (int) ($row['company_id'] ?? 0) <= 0 => 'El movimiento no tiene una empresa registrada.',
+                                            !$canAccessMovementCompany => 'Tu cuenta no tiene permiso para operar con la empresa de este movimiento.',
+                                            $hasStoredMovementDocument => 'El movimiento ya tiene un documento asociado que no está disponible para tu cuenta.',
+                                            $matchedMovementInvoiceId > 0 => 'El movimiento coincide con una factura que no está disponible para tu cuenta.',
+                                            (string) ($row['status'] ?? '') !== 'asignado' => 'El movimiento debe estar asignado para facturarlo.',
+                                            (int) ($row['client_id'] ?? 0) <= 0 => 'El movimiento no tiene una cartera válida.',
+                                            default => 'Tu cuenta no tiene permiso para emitir documentos desde este movimiento.',
+                                        };
+                                        ?>
+                                        <span class="movement-cell-main">Sin acciones disponibles</span>
+                                        <span class="movement-cell-secondary"><?= e($movementActionReason) ?></span>
                                     <?php else: ?>
                                         <span aria-hidden="true">—</span>
                                     <?php endif; ?>
