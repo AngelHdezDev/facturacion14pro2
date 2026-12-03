@@ -389,6 +389,10 @@
                                                 <?php endif; ?>
                                             <?php endif; ?>
                                         </div>
+                                    <?php elseif ($movementKey === 'asignados'): ?>
+                                        <span class="movement-cell-secondary"><?= $canAccessMovementCompany
+                                            ? 'Sin acciones pendientes'
+                                            : 'Sin acciones disponibles' ?></span>
                                     <?php else: ?>
                                         <span aria-hidden="true">—</span>
                                     <?php endif; ?>
