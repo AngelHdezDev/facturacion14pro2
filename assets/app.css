@@ -4441,6 +4441,77 @@ tbody tr:hover {
 
 /* Sistema de alertas glassmorfista -------------------------------------- */
 
+.provider-upload-panel {
+    width: min(100%, 600px);
+    margin-inline: auto;
+    padding: clamp(18px, 4vw, 32px);
+}
+
+.provider-upload-heading h2 {
+    margin: 0;
+    color: var(--color-heading);
+    font-size: clamp(19px, 2.5vw, 23px);
+}
+
+.provider-upload-heading p {
+    margin: 6px 0 0;
+    color: var(--color-muted);
+}
+
+.provider-upload-form {
+    display: grid;
+    gap: 24px;
+    margin-top: 24px;
+}
+
+.provider-upload-field {
+    min-width: 0;
+}
+
+.provider-upload-field input[type="file"] {
+    width: 100%;
+    min-width: 0;
+    padding: 9px;
+    border: 1px solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    background: var(--color-surface-subtle);
+    color: var(--color-text-secondary);
+    font: inherit;
+}
+
+.provider-upload-field input[type="file"]::file-selector-button {
+    min-height: 36px;
+    margin-inline-end: 12px;
+    padding-inline: 12px;
+    border: 1px solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.provider-upload-field input[type="file"]:hover::file-selector-button {
+    border-color: var(--color-primary-border);
+}
+
+.provider-upload-field input[type="file"]:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.provider-upload-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+@media (max-width: 480px) {
+    .provider-upload-actions .button {
+        width: 100%;
+    }
+}
+
 .provider-upload-notice {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

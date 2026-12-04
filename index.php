@@ -712,6 +712,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
             <?php if ($companyModule): ?>
                 <a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Volver a Facturas</a>
+            <?php elseif ($invoiceView === 'provider-upload'): ?>
+                <a class="button" href="?invoice=list">Volver a Facturas</a>
             <?php else: ?>
                 <?php $showInvoiceFromMovement = $invoiceView === 'list' && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
@@ -724,7 +726,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <?php endif; ?>
                 <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?invoice=create">+ Nueva factura</a>
-                    <a class="button" href="?invoice=provider-upload">Agregar proveedor</a>
+                    <a class="button primary" href="?invoice=provider-upload">+ Agregar proveedor</a>
                 <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
                 <?php endif; ?>

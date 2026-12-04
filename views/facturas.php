@@ -1,21 +1,18 @@
         <?php if ($invoiceView === 'provider-upload'): ?>
-            <section class="panel invoice-form-panel">
-                <div class="panel-heading">
-                    <h2>Documento del proveedor</h2>
-                    <a class="button" href="?invoice=list">Volver a Facturas</a>
-                </div>
-                <form method="post" action="?invoice=provider-upload" enctype="multipart/form-data">
+            <section class="panel provider-upload-panel" aria-labelledby="provider-document-title">
+                <header class="provider-upload-heading">
+                    <h2 id="provider-document-title">Documento del proveedor</h2>
+                    <p id="provider-document-help">PDF, JPG o PNG · Máximo 10 MB</p>
+                </header>
+                <form class="provider-upload-form" method="post" action="?invoice=provider-upload" enctype="multipart/form-data">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="provider_upload">
-                    <div class="form-grid invoice-header-grid">
-                        <label class="field">
-                            <span>Selecciona un archivo</span>
-                            <input type="file" name="provider_document" accept="application/pdf,image/jpeg,image/png" aria-describedby="provider-document-help" required>
-                            <small id="provider-document-help">PDF, JPG o PNG. Máximo 10 MB.</small>
-                        </label>
-                        <div class="panel-actions">
-                            <button type="submit" class="button primary">Guardar documento</button>
-                        </div>
+                    <label class="field provider-upload-field">
+                        <span>Archivo</span>
+                        <input type="file" name="provider_document" accept="application/pdf,image/jpeg,image/png" aria-describedby="provider-document-help" required>
+                    </label>
+                    <div class="provider-upload-actions">
+                        <button type="submit" class="button primary">Guardar documento</button>
                     </div>
                 </form>
             </section>
