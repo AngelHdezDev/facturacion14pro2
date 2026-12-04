@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use PDO;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -27,6 +28,9 @@ final class ProviderIntakeService
             $query->execute(['operator' => $operatorId, 'wallet' => $walletId, 'path' => $path]);
         } catch (Throwable $exception) {
             error_log('Registro de preingreso de proveedor: ' . $exception->getMessage());
+            if ($exception instanceof PDOException && in_array((int) ($exception->errorInfo[1] ?? 0), [1054, 1146], true)) {
+                $this->logActiveTableSchema();
+            }
             try {
                 $this->storage->delete($path);
             } catch (Throwable $cleanupError) {
@@ -36,5 +40,24 @@ final class ProviderIntakeService
         }
 
         return ['id' => (int) $this->pdo->lastInsertId(), 'path' => $path];
+    }
+
+    private function logActiveTableSchema(): void
+    {
+        try {
+            $context = $this->pdo->query("SELECT DATABASE() AS base, @@hostname AS servidor, @@port AS puerto,
+                (SELECT TABLE_TYPE FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'preingreso_provedores') AS tipo_tabla,
+                (SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION)
+                 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'preingreso_provedores') AS columnas,
+                (SELECT GROUP_CONCAT(TRIGGER_NAME ORDER BY TRIGGER_NAME)
+                 FROM information_schema.TRIGGERS
+                 WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = 'preingreso_provedores'
+                   AND EVENT_MANIPULATION = 'INSERT') AS triggers_insert")->fetch();
+            error_log('Esquema activo de preingreso_provedores: ' . json_encode($context, JSON_INVALID_UTF8_SUBSTITUTE));
+        } catch (Throwable $exception) {
+            error_log('No fue posible consultar el esquema de preingreso_provedores: ' . $exception->getMessage());
+        }
     }
 }
