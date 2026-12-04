@@ -394,7 +394,7 @@ function filter_date_range(mixed $from, mixed $to): array
 
 function e(mixed $value): string
 {
-    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    return htmlspecialchars(App\PortalText::repair((string) $value), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
 function csrf_token(): string

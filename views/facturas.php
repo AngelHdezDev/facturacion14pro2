@@ -16,26 +16,34 @@
                     </div>
                 </form>
             </section>
-        <?php elseif ($invoiceView === 'create'): ?>
+        <?php elseif (in_array($invoiceView, ['create', 'edit'], true)): ?>
             <?php
+            $isEditingInvoice = $invoiceDraft !== null;
             $invoiceData = invoice_repository()->formData();
-            $invoiceInitialCompanyId = (int) ($invoicePaymentPrefill['company_id'] ?? 0);
+            $invoiceInitialCompanyId = (int) ($invoiceDraft['company_id'] ?? $invoicePaymentPrefill['company_id'] ?? 0);
             $invoiceInitialClientId = (int) ($invoicePaymentPrefill['client_id'] ?? $clientPortal->walletId);
             $invoiceOnlyWallet = count($invoiceData['clients']) === 1 ? $invoiceData['clients'][0] : null;
             if (!$clientPortal->canIssue($invoiceInitialCompanyId)) {
                 $invoiceInitialCompanyId = !$invoicePaymentPrefill && count($invoiceData['companies']) === 1 ? (int) $invoiceData['companies'][0]['id'] : 0;
             }
             ?>
-            <section class="report-intro"><p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p><span class="operation-badge">Guardado transaccional</span></section>
-            <form method="post" id="invoiceForm" data-confirm="¿Guardar esta factura y todos sus conceptos?" data-confirm-title="Confirmar factura">
-                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_create">
+            <?php if ($isEditingInvoice): ?>
+                <section class="report-intro"><p>Prefactura <?= e($invoiceDraft['serie'] . '-' . $invoiceDraft['folio']) ?> · Pendiente de timbrado</p><a class="button" href="?document=invoice_pre_pdf&amp;id=<?= e($invoiceDraft['id']) ?>">Descargar PDF</a></section>
+            <?php else: ?>
+                <section class="report-intro"><p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p><span class="operation-badge">Guardado transaccional</span></section>
+            <?php endif; ?>
+            <form method="post" id="invoiceForm" data-confirm="<?= $isEditingInvoice ? '¿Guardar los cambios de la prefactura?' : '¿Guardar esta factura y todos sus conceptos?' ?>" data-confirm-title="Confirmar factura"<?= $isEditingInvoice ? ' data-invoice-draft="' . e(json_encode(App\PortalText::repairValues($invoiceDraft), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)) . '"' : '' ?>>
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="<?= $isEditingInvoice ? 'invoice_update' : 'invoice_create' ?>">
+                <?php if ($isEditingInvoice): ?>
+                    <input type="hidden" name="revision" value="<?= e($invoiceDraft['revision']) ?>">
+                <?php endif; ?>
                 <input type="hidden" name="stamp_submission" value="<?= e(bin2hex(random_bytes(16))) ?>">
                 <input type="hidden" name="tipo_factura" id="invoiceType" value="sencilla">
                 <section class="panel invoice-form-panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Datos fiscales</p><h2>Emisor y receptor</h2></div><div class="invoice-heading-actions"><label class="invoice-type-switch"><span><small>Tipo de factura</small><strong id="invoiceTypeLabel">Factura sencilla</strong></span><input type="checkbox" id="invoiceTypeSwitch" role="switch" aria-describedby="invoiceTypeHint"><i aria-hidden="true"></i></label><a class="button" href="<?= e($movementReturnUrl ?? '?invoice=list') ?>">Volver</a></div></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Datos fiscales</p><h2>Emisor y receptor</h2></div><div class="invoice-heading-actions"><label class="invoice-type-switch"><span><small>Tipo de factura</small><strong id="invoiceTypeLabel">Factura sencilla</strong></span><input type="checkbox" id="invoiceTypeSwitch" role="switch" aria-describedby="invoiceTypeHint"><i aria-hidden="true"></i></label><a class="button" href="<?= e($isEditingInvoice ? '?invoice=list&pending=1' : ($movementReturnUrl ?? '?invoice=list')) ?>">Volver</a></div></div>
                     <p class="invoice-type-hint" id="invoiceTypeHint">Ingreso en MXN · PUE · G03 · Sin retenciones</p>
                     <div class="form-grid invoice-header-grid">
-                        <label class="field"><span>Empresa emisora *</span><select name="company_id" id="invoiceCompany" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
+                        <label class="field"><span>Empresa emisora *</span><select name="company_id" id="invoiceCompany" required<?= $isEditingInvoice ? ' disabled' : '' ?>><option value="">Seleccionar…</option><?php foreach ($invoiceData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
                         <?php if ($invoiceOnlyWallet): ?>
                             <input type="hidden" name="client_id" id="invoiceClient" value="<?= e($invoiceOnlyWallet['id']) ?>">
                         <?php else: ?>
@@ -49,9 +57,9 @@
                         <label class="field" data-invoice-advanced hidden><span>Tipo de comprobante *</span><select name="voucher_type" id="invoiceVoucherType" required><option value="I">Ingreso</option><option value="E">Egreso</option><option value="T">Traslado</option><option value="N">Nómina</option><option value="P">Pago</option></select></label>
                         <label class="field" data-invoice-advanced hidden><span>Estatus de pago *</span><select name="status_payment" id="invoicePaymentStatus"><option value="Pagado">Pagado</option><option value="No Pagado">No pagado</option></select></label>
                         <label class="field" data-invoice-advanced hidden><span>Retención de IVA 4%</span><select name="retention" id="invoiceRetention"><option value="No">No</option><option value="Si">Sí</option></select></label>
-                        <?php if ($invoicePaymentPrefill): ?>
+                        <?php if (!$isEditingInvoice && $invoicePaymentPrefill): ?>
                             <input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>">
-                        <?php else: ?>
+                        <?php elseif (!$isEditingInvoice): ?>
                             <label class="field" data-invoice-advanced hidden><span>Pago asociado</span><input type="number" name="payment_id" id="invoiceManualPayment" min="1" placeholder="ID opcional" disabled></label>
                         <?php endif; ?>
                     </div>
@@ -60,7 +68,14 @@
                 <section class="panel invoice-concepts-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Partidas</p><h2>Conceptos de factura</h2><p class="panel-copy">Aquí se muestra el resumen. La configuración de cada partida se realiza en una ventana independiente.</p></div><div class="panel-actions"><button type="button" class="button" id="importInvoiceCapture" aria-haspopup="dialog" aria-controls="invoiceImportModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Importar captura</span></button><button type="button" class="button primary" id="addInvoiceConcept" aria-haspopup="dialog" aria-controls="invoiceConceptModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar concepto</span></button></div></div>
                     <div class="table-wrap"><table class="invoice-lines"><thead><tr><th>Concepto / descripción</th><th>Cantidad</th><th>P/U con IVA</th><th>IVA</th><th>Total</th><th>Acciones</th></tr></thead><tbody id="invoiceLines"><tr class="invoice-empty"><td colspan="6" class="empty">Selecciona una empresa y agrega al menos un concepto.</td></tr></tbody></table></div>
-                    <div class="invoice-summary"><div><span>Subtotal</span><strong id="invoiceSubtotal">$0.00</strong></div><div><span>IVA trasladado</span><strong id="invoiceTax">$0.00</strong></div><div data-invoice-advanced hidden><span>Retención IVA 4%</span><strong id="invoiceRetainedTax">$0.00</strong></div><div><span>Total</span><strong id="invoiceTotal">$0.00</strong></div><button type="submit" class="button">Guardar factura</button><button type="submit" class="button primary" name="stamp_on_save" value="1">Timbrar</button></div>
+                    <div class="invoice-summary"><div><span>Subtotal</span><strong id="invoiceSubtotal">$0.00</strong></div><div><span>IVA trasladado</span><strong id="invoiceTax">$0.00</strong></div><div data-invoice-advanced hidden><span>Retención IVA 4%</span><strong id="invoiceRetainedTax">$0.00</strong></div><div><span>Total</span><strong id="invoiceTotal">$0.00</strong></div>
+                        <?php if ($isEditingInvoice): ?>
+                            <button type="submit" class="button" data-invoice-draft-submit disabled>Guardar cambios</button>
+                            <button type="submit" class="button primary" name="stamp_on_save" value="1" data-invoice-draft-submit disabled>Guardar y timbrar</button>
+                        <?php else: ?>
+                            <button type="submit" class="button">Guardar factura</button><button type="submit" class="button primary" name="stamp_on_save" value="1">Timbrar</button>
+                        <?php endif; ?>
+                    </div>
                 </section>
             </form>
                 <div class="glass-modal-backdrop invoice-concept-modal" id="invoiceConceptModal" hidden>
@@ -156,6 +171,7 @@
                 </div>
                 <div class="table-wrap"><table class="movement-table invoice-table"><thead><tr>
                     <th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th>
+                    <?php if ($invoicePendingOnly): ?><th>Acciones</th><?php endif; ?>
                     <?php /* <th>Timbrar</th><th>Estado fiscal / acciones</th> */ ?>
                 </tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?>
                 <?php /* Preparación y menú contextual de las columnas ocultas.
@@ -171,6 +187,28 @@
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?><?= $row['id_pago'] ? ' · Pago #' . e($row['id_pago']) : '' ?></span></td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="movement-cell-main" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
+                    <?php if ($invoicePendingOnly): ?>
+                        <td>
+                            <?php if (App\InvoiceRepository::isPendingDocument($row)): ?>
+                                <div class="prefactura-actions">
+                                    <?php if (App\InvoiceRepository::supportsPendingEdit($row)): ?>
+                                        <a class="button compact" href="?invoice=edit&amp;id=<?= e($row['id']) ?>">Editar</a>
+                                    <?php endif; ?>
+                                    <a class="button compact" href="?document=invoice_pre_pdf&amp;id=<?= e($row['id']) ?>" download>Descargar PDF</a>
+                                    <?php if ($clientPortal->canIssue((int) $row['company_id'])): ?>
+                                        <form method="post" action="?invoice=list&amp;pending=1" data-confirm="¿Timbrar la prefactura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI." data-confirm-title="Timbrar factura" data-confirm-accept="Confirmar y timbrar">
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                            <input type="hidden" name="action" value="invoice_stamp">
+                                            <input type="hidden" name="id" value="<?= e($row['id']) ?>">
+                                            <button type="submit" class="button primary compact">Timbrar</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            <?php else: ?>
+                                <span aria-label="Sin acciones disponibles">—</span>
+                            <?php endif; ?>
+                        </td>
+                    <?php endif; ?>
                     <?php /* Columnas de timbrado y acciones fiscales.
                     <td class="document-stamp-cell"><?php if (!$invoiceStamped && $canStampInvoice): ?><form method="post" class="direct-stamp-form" data-confirm="¿Timbrar fiscalmente la factura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI." data-confirm-title="Timbrar factura"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="invoice_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" class="button primary compact" aria-label="Timbrar factura #<?= e($row['id']) ?>">Timbrar</button></form><?php else: ?><span aria-label="<?= $invoiceStamped ? 'Factura ya timbrada' : 'Emisora sin autorización de timbrado' ?>">—</span><?php endif; ?></td>
                     <td><span class="movement-cell-main"><?= e($row['status'] ?: ($invoiceStamped ? 'Timbrada' : 'Pendiente')) ?></span><span class="movement-cell-secondary"><?= e($row['uuid'] ?: ($row['status_error'] ?: 'Sin UUID')) ?></span>
@@ -197,7 +235,7 @@
                         </div>
                     </td>
                     <?php */ ?>
-                </tr><?php endforeach; ?><?php if ($invoiceResult['rows'] === []): ?><tr><td colspan="6" class="empty">No hay facturas para mostrar.</td></tr><?php endif; ?></tbody></table></div>
+                </tr><?php endforeach; ?><?php if ($invoiceResult['rows'] === []): ?><tr><td colspan="<?= $invoicePendingOnly ? 7 : 6 ?>" class="empty">No hay facturas para mostrar.</td></tr><?php endif; ?></tbody></table></div>
                 <div class="pagination"><span>Página <?= $invoiceResult['page'] ?><?= $invoiceResult['hasNext'] ? ' · Hay más resultados' : '' ?></span><div><?php if ($invoiceResult['page'] > 1): ?><a class="button" href="?<?= e(http_build_query($invoiceFilters + ['page'=>$invoiceResult['page']-1])) ?>">← Anterior</a><?php endif; ?><?php if ($invoiceResult['hasNext']): ?><a class="button" href="?<?= e(http_build_query($invoiceFilters + ['page'=>$invoiceResult['page']+1])) ?>">Siguiente →</a><?php endif; ?></div></div>
             </section>
         <?php endif; ?>

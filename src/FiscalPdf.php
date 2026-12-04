@@ -56,6 +56,7 @@ final class FiscalPdf extends \FPDF
 
     public function encode(string $value): string
     {
+        $value = PortalText::repair($value);
         $encoded = iconv('UTF-8', 'windows-1252//TRANSLIT//IGNORE', $value);
         return $encoded === false ? $value : $encoded;
     }

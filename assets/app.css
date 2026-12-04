@@ -1308,6 +1308,16 @@ textarea:focus {
     white-space: normal;
 }
 
+.prefactura-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.prefactura-actions .button {
+    white-space: normal;
+}
+
 .report-filters {
     display: flex;
     align-items: flex-end;

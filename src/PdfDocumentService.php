@@ -22,19 +22,33 @@ final class PdfDocumentService
         }
     }
 
-    public function invoice(int $id): array
+    public function invoice(int $id, bool $prefacturaOnly = false): array
     {
         $invoice = $this->invoiceData($id);
+        $pending = InvoiceRepository::isPendingDocument($invoice);
+        if ($prefacturaOnly && !$pending) {
+            throw new RuntimeException('El documento ya no está disponible como prefactura.');
+        }
         $details = $this->invoiceDetails($id);
         $pdf = $this->document();
-        $this->coverHeader($pdf, 'FACTURA', $invoice);
+        if ($pending) {
+            $pdf->setFooterLabel('Documento previo sin validez fiscal');
+        }
+        $this->coverHeader($pdf, $pending ? 'PREFACTURA' : 'FACTURA', $invoice);
         $this->fiscalIdentity($pdf, $invoice, 'CFDI de ingreso');
         $this->parties($pdf, $invoice);
         $this->invoiceMetaBar($pdf, $invoice);
         $this->invoiceTable($pdf, $details);
         $this->invoiceTotals($pdf, $invoice, $details);
-        $this->compactFiscalBlock($pdf, $invoice, 'Factura');
-        $name = $this->filename('factura-' . $this->folio($invoice) . '.pdf');
+        if ($pending) {
+            $pdf->Ln(4);
+            $pdf->SetFont('Arial', 'B', 8);
+            $pdf->SetTextColor(...FiscalPdf::NAVY);
+            $pdf->Cell(self::CONTENT, 6, 'Prefactura sin timbrar. Sin validez fiscal.', 0, 1, 'C');
+        } else {
+            $this->compactFiscalBlock($pdf, $invoice, 'Factura');
+        }
+        $name = $this->filename(($pending ? 'prefactura-' : 'factura-') . $this->folio($invoice) . '.pdf');
         return ['bytes' => $pdf->Output('S'), 'filename' => $name];
     }
 
@@ -886,7 +900,7 @@ final class PdfDocumentService
 
     private function singleLine(string $value): string
     {
-        $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $value = PortalText::repair(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         return trim((string) preg_replace('/\s+/u', ' ', $value));
     }
 
@@ -902,7 +916,7 @@ final class PdfDocumentService
 
     private function limit(string $text, int $length): string
     {
-        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+        $text = $this->singleLine($text);
         return mb_strlen($text) > $length ? mb_substr($text, 0, $length) . '...' : $text;
     }
 

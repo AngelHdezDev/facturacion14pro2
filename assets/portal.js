@@ -50,9 +50,10 @@
         if (!(form instanceof HTMLFormElement)) return;
         const action = form.querySelector('[name="action"]')?.value || '';
         const submitter = event.submitter;
-        const isStampOnSave = (action === 'invoice_create' || action === 'complement_create')
+        const isStampOnSave = ['invoice_create', 'invoice_update', 'complement_create'].includes(action)
             && submitter?.name === 'stamp_on_save' && submitter.value === '1';
-        const operation = thirdPartyOperations[isStampOnSave ? action.replace('_create', '_stamp') : action];
+        const operationKey = isStampOnSave ? (action === 'complement_create' ? 'complement_stamp' : 'invoice_stamp') : action;
+        const operation = thirdPartyOperations[operationKey];
         if (operation) {
             showSystemLoader(operation[0], operation[1], {delay: 80});
             return;
@@ -398,6 +399,7 @@
     const invoiceConcept = document.getElementById('invoiceConcept');
     const invoiceLines = document.getElementById('invoiceLines');
     const invoiceForm = document.getElementById('invoiceForm');
+    const invoiceDraft = invoiceForm?.dataset.invoiceDraft ? JSON.parse(invoiceForm.dataset.invoiceDraft) : null;
     const addInvoiceConcept = document.getElementById('addInvoiceConcept');
     const invoiceConceptModal = document.getElementById('invoiceConceptModal');
     const invoiceConceptClose = document.getElementById('invoiceConceptClose');
@@ -799,7 +801,7 @@
                 select.options[0].textContent = isInvoiceReceiver
                     ? 'No hay claves cortas permitidas para esta empresa emisora'
                     : 'No hay opciones disponibles';
-            } else if (isInvoiceReceiver && result.data.length === 1) {
+            } else if (isInvoiceReceiver && !invoiceDraft && result.data.length === 1) {
                 select.value = String(result.data[0].id);
             }
             if (isInvoiceReceiver) select.dispatchEvent(new Event('change', {bubbles: true}));
@@ -836,9 +838,38 @@
         recalculateInvoice();
     });
 
+    if (invoiceDraft) {
+        invoiceTypeSwitch.checked = invoiceDraft.tipo_factura === 'completa';
+        invoiceMethod.value = String(invoiceDraft.method_id ?? '');
+        invoicePaymentForm.value = String(invoiceDraft.form_id ?? '');
+        invoiceUse.value = String(invoiceDraft.use_id ?? '');
+        invoiceCurrency.value = String(invoiceDraft.currency_id ?? '');
+        invoiceVoucherType.value = invoiceDraft.voucher_type || 'I';
+        invoicePaymentStatus.value = invoiceDraft.status_payment || 'Pagado';
+        invoiceRetention.value = invoiceDraft.retention === 'Si' ? 'Si' : 'No';
+    }
     if (invoiceForm && invoiceClient?.value) {
-        loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
-        loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept);
+        const loadingReceivers = loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
+        const loadingConcepts = loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept);
+        if (invoiceDraft) {
+            Promise.all([loadingReceivers, loadingConcepts]).then(() => {
+                if (invoiceReceiver.disabled || invoiceConcept.disabled) return;
+                invoiceReceiver.value = String(invoiceDraft.receiver_id ?? '');
+                invoiceReceiver.dispatchEvent(new Event('change', {bubbles: true}));
+                const options = new Map(Array.from(invoiceConcept.options, (option) => [option.value, option]));
+                if (invoiceDraft.details.some((detail) => !options.has(String(detail.concept_id)))) {
+                    showToast('Esta prefactura contiene un concepto que ya no está en el catálogo de la emisora.', 'error');
+                    return;
+                }
+                if (invoiceDraft.details.length) invoiceLines.querySelector('.invoice-empty')?.remove();
+                for (const detail of invoiceDraft.details) {
+                    const row = document.createElement('tr');
+                    invoiceLines.appendChild(row);
+                    renderInvoiceLine(row, options.get(String(detail.concept_id)), detail);
+                }
+                invoiceForm.querySelectorAll('[data-invoice-draft-submit]').forEach((button) => { button.disabled = false; });
+            });
+        }
     }
     if (invoiceForm) syncInvoiceType();
 
@@ -934,6 +965,7 @@
     const renderInvoiceLine = (row, option, values) => {
         row.replaceChildren();
         row.dataset.invoiceLine = 'true';
+        row.dataset.invoiceDetailId ||= String(values.detail_id || 0);
         const conceptCell = document.createElement('td');
         const conceptName = document.createElement('strong');
         conceptName.className = 'invoice-line-title';
@@ -942,6 +974,7 @@
         descriptionText.className = 'invoice-line-description';
         descriptionText.textContent = values.description;
         conceptCell.append(
+            hiddenInvoiceInput('detail_id[]', row.dataset.invoiceDetailId),
             hiddenInvoiceInput('concept_id[]', option.value),
             hiddenInvoiceInput('description[]', values.description),
             conceptName,

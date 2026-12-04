@@ -15,28 +15,33 @@ final class FiscalDocumentService
     {
     }
 
-    public function stampInvoice(int $id, int $operatorId): string
+    public function stampInvoice(int $id, int $operatorId, ?string $savedRevision = null): string
     {
         $this->prepareLongRunningStamp();
-        $this->assertInvoice($id, false);
-        $response = $this->post('/apiFactura.php', [
-            'accion' => 'facturar', 'id' => $id, 'usuario' => $operatorId,
-            'nota' => 'Timbrado desde Sistema 14',
-            'skip_automatic_email' => '1',
-        ]);
-        $this->assertRemoteSuccess($response, 'No fue posible timbrar la factura.');
-        return (string) ($response['mensaje'] ?? $response['message'] ?? 'La factura fue enviada a timbrado.');
+        $invoices = new InvoiceRepository($this->pdo);
+        return $invoices->withWriteLock($id, function () use ($invoices, $id, $operatorId, $savedRevision): string {
+            $this->assertPendingInvoice($id);
+            if ($savedRevision !== null && !hash_equals($savedRevision, $invoices->pendingDraft($id)['revision'])) {
+                throw new RuntimeException('La prefactura cambió después de guardar. Revisa los datos antes de timbrar.');
+            }
+            $response = $this->post('/apiFactura.php', [
+                'accion' => 'facturar', 'id' => $id, 'usuario' => $operatorId,
+                'nota' => 'Timbrado desde Sistema 14',
+                'skip_automatic_email' => '1',
+            ]);
+            $this->assertRemoteSuccess($response, 'No fue posible timbrar la factura.');
+            return (string) ($response['mensaje'] ?? $response['message'] ?? 'La factura fue enviada a timbrado.');
+        });
     }
 
-    private function assertInvoice(int $id, bool $mustBeStamped): void
+    private function assertPendingInvoice(int $id): void
     {
-        $query = $this->pdo->prepare('SELECT uuid FROM facturas WHERE id = :id');
+        $query = $this->pdo->prepare('SELECT uuid, sello_sat, cancelado, desactivado, status FROM facturas WHERE id = :id');
         $query->execute(['id' => $id]);
-        $uuid = $query->fetchColumn();
-        if ($uuid === false) throw new RuntimeException('La factura solicitada no existe.');
-        $stamped = trim((string) $uuid) !== '';
-        if ($mustBeStamped && !$stamped) throw new RuntimeException('La factura todavía no está timbrada.');
-        if (!$mustBeStamped && $stamped) throw new RuntimeException('La factura ya fue timbrada anteriormente.');
+        $invoice = $query->fetch();
+        if (!$invoice || !InvoiceRepository::isPendingDocument($invoice)) {
+            throw new RuntimeException('La factura ya no está pendiente de timbrado.');
+        }
     }
 
     private function post(string $path, array $fields): array

@@ -98,6 +98,8 @@ final class InvoiceRepository
         $paymentId = $this->portal === null ? 'f.id_pago' :
             '(SELECT p.id FROM pagos p WHERE p.id = f.id_pago' . $this->portal->scope('p.nombre') . ')';
         $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.serie, f.folio, f.total_iva, f.uuid, f.token,
+            f.sello_sat, f.cancelado, f.desactivado, f.retencion_isr_tasa, f.retencion_iva_tasa,
+            CASE WHEN TRIM(COALESCE(f.xml_firmado, "")) <> "" THEN 1 ELSE 0 END AS has_signed_xml,
             f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
             f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
             GREATEST(0, f.total_iva - COALESCE(pagos_factura.total_pagado, 0)) AS saldo_pendiente,
@@ -267,6 +269,83 @@ final class InvoiceRepository
 
     public function create(array $input, int $operatorId, ?int $movementCompanyId = null): int
     {
+        return $this->save($input, $operatorId, $movementCompanyId);
+    }
+
+    public static function isPendingDocument(array $invoice): bool
+    {
+        return trim((string) ($invoice['uuid'] ?? '')) === ''
+            && trim((string) ($invoice['sello_sat'] ?? '')) === ''
+            && (int) ($invoice['cancelado'] ?? 0) === 0
+            && (int) ($invoice['desactivado'] ?? 0) === 0
+            && !in_array(strtolower(trim((string) ($invoice['status'] ?? ''))), ['timbrado', 'timbrada', 'cancelado', 'cancelada'], true);
+    }
+
+    public static function supportsPendingEdit(array $invoice): bool
+    {
+        return self::isPendingDocument($invoice)
+            && empty($invoice['has_signed_xml'])
+            && (float) ($invoice['retencion_isr_tasa'] ?? 0) === 0.0
+            && in_array((float) ($invoice['retencion_iva_tasa'] ?? 0), [0.0, 4.0], true);
+    }
+
+    public function pendingDraft(int $id, bool $lock = false): array
+    {
+        $query = $this->pdo->prepare('SELECT id, razon AS company_id, nombre AS client_id, id_clave_corta AS receiver_id,
+            metodo_pago AS method_id, forma_pago AS form_id, uso_cfdi AS use_id, moneda AS currency_id,
+            tipo_comprobante AS voucher_type, status_pago AS status_payment, retencion_transporte AS retention,
+            tipo_factura, serie, folio, uuid, sello_sat, cancelado, desactivado, status,
+            retencion_isr_tasa, retencion_iva_tasa,
+            CASE WHEN TRIM(COALESCE(xml_firmado, "")) <> "" THEN 1 ELSE 0 END AS has_signed_xml
+            FROM facturas WHERE id = :id' . ($this->portal?->scope('nombre', 'razon') ?? '')
+            . ($lock ? ' FOR UPDATE' : ''));
+        $query->execute(['id' => $id]);
+        $invoice = $query->fetch();
+        if (!$invoice || !self::supportsPendingEdit($invoice)) {
+            throw new RuntimeException('Esta factura no está disponible para edición como prefactura.');
+        }
+
+        $query = $this->pdo->prepare('SELECT id AS detail_id, id_producto AS concept_id, cantidad AS quantity,
+            precio_con_iva AS price, concepto AS description, iva AS tax
+            FROM detalle_factura WHERE id_factura = :id ORDER BY id');
+        $query->execute(['id' => $id]);
+        $invoice['details'] = $query->fetchAll();
+        $invoice['revision'] = hash('sha256', serialize($invoice));
+        // Las facturas anteriores al selector se abren en avanzada para conservar sus valores.
+        $invoice['tipo_factura'] = ($invoice['tipo_factura'] === 'sencilla') ? 'sencilla' : 'completa';
+        return $invoice;
+    }
+
+    public function withWriteLock(int $id, callable $operation): mixed
+    {
+        $name = 's14:invoice:' . $id;
+        $lock = $this->pdo->prepare('SELECT GET_LOCK(:name, 0)');
+        $lock->execute(['name' => $name]);
+        if ((int) $lock->fetchColumn() !== 1) {
+            throw new RuntimeException('Esta factura se está procesando. Revisa su estado antes de reintentar.');
+        }
+        try {
+            return $operation();
+        } finally {
+            $release = $this->pdo->prepare('SELECT RELEASE_LOCK(:name)');
+            $release->execute(['name' => $name]);
+        }
+    }
+
+    public function updatePending(int $id, array $input): string
+    {
+        return $this->withWriteLock($id, function () use ($id, $input): string {
+            $draft = $this->pendingDraft($id);
+            $input['company_id'] = $draft['company_id'];
+            $input['client_id'] = $draft['client_id'];
+            unset($input['payment_id']);
+            $this->save($input, 0, null, $id);
+            return $this->pendingDraft($id)['revision'];
+        });
+    }
+
+    private function save(array $input, int $operatorId, ?int $movementCompanyId, ?int $draftId = null): int
+    {
         $companyId = (int) ($input['company_id'] ?? 0);
         $clientId = (int) ($input['client_id'] ?? 0);
         $receiverId = (int) ($input['receiver_id'] ?? 0);
@@ -309,6 +388,7 @@ final class InvoiceRepository
         $descriptions = (array) ($input['description'] ?? []);
         $prices = (array) ($input['unit_price'] ?? []);
         $taxRates = (array) ($input['tax_rate'] ?? []);
+        $detailIds = (array) ($input['detail_id'] ?? []);
         if ($conceptIds === []) {
             throw new RuntimeException('Agrega al menos un concepto a la factura.');
         }
@@ -342,13 +422,37 @@ final class InvoiceRepository
             if ($retention === 'Si' && $appliesTax) {
                 $retainedTax += round($net * 0.04, 6);
             }
-            $details[] = compact('concept', 'quantity', 'grossUnit', 'tax', 'netUnit', 'net', 'gross', 'description');
+            $detailId = (int) ($detailIds[$index] ?? 0);
+            $details[] = compact('concept', 'quantity', 'grossUnit', 'tax', 'netUnit', 'net', 'gross', 'description', 'detailId');
         }
         $retainedTax = round($retainedTax, 2);
         $payableTotal = round($total - $retainedTax, 2);
 
         $this->pdo->beginTransaction();
         try {
+            $draft = $draftId !== null ? $this->pendingDraft($draftId, true) : null;
+            if ($draft !== null) {
+                $revision = $input['revision'] ?? '';
+                if (!is_string($revision) || !hash_equals($draft['revision'], $revision)
+                    || (int) $draft['company_id'] !== $companyId || (int) $draft['client_id'] !== $clientId) {
+                    throw new RuntimeException('La prefactura cambió. Revisa sus datos antes de guardar otra vez.');
+                }
+                $update = $this->pdo->prepare('UPDATE facturas SET metodo_pago = :method, moneda = :currency,
+                    forma_pago = :form, status_pago = :payment_status, total_iva = :total, total_factura = :invoice_total,
+                    total_sin_iva = :subtotal, tipo_comprobante = :voucher, uso_cfdi = :use_cfdi,
+                    id_clave_corta = :receiver, retencion_transporte = :retention, retencion_iva_tasa = :retention_rate,
+                    xml_total = :xml_total, xml_subtotal = :xml_subtotal, tipo_factura = :invoice_type,
+                    status = "Pendiente", status_error = NULL WHERE id = :id');
+                $update->execute(['method' => $methodId, 'currency' => $currencyId, 'form' => $formId,
+                    'payment_status' => $statusPayment, 'total' => $payableTotal, 'invoice_total' => $payableTotal,
+                    'subtotal' => round($subtotal, 2), 'voucher' => $voucherType, 'use_cfdi' => $useId,
+                    'receiver' => $receiverId, 'retention' => $retention, 'retention_rate' => $retention === 'Si' ? 4 : 0,
+                    'xml_total' => $payableTotal, 'xml_subtotal' => round($subtotal, 2), 'invoice_type' => $invoiceType,
+                    'id' => $draftId]);
+                $this->updateDraftDetails($draftId, $draft['details'], $details);
+                $this->pdo->commit();
+                return $draftId;
+            }
             $token = bin2hex(random_bytes(20));
             $series = chr(random_int(65, 90)) . chr(random_int(65, 90));
             $folio = random_int(100000, 900000);
@@ -367,15 +471,7 @@ final class InvoiceRepository
                 'xml_total' => $payableTotal, 'xml_subtotal' => round($subtotal, 2),
                 'invoice_type' => $invoiceType]);
             $invoiceId = (int) $this->pdo->lastInsertId();
-            $detailInsert = $this->pdo->prepare('INSERT INTO detalle_factura
-                (id_factura, id_producto, cantidad, precio_unitario, precio_con_iva, precio_neto, precio_neto_iva, concepto, iva)
-                VALUES (:invoice, :product, :quantity, :unit_net, :unit_gross, :net, :gross, :description, :tax)');
-            foreach ($details as $detail) {
-                $detailInsert->execute(['invoice' => $invoiceId, 'product' => $detail['concept']['id'],
-                    'quantity' => $detail['quantity'], 'unit_net' => round($detail['netUnit'], 6),
-                    'unit_gross' => $detail['grossUnit'], 'net' => $detail['net'], 'gross' => $detail['gross'],
-                    'description' => $detail['description'], 'tax' => $detail['tax']]);
-            }
+            $this->updateDraftDetails($invoiceId, [], $details);
             if ($paymentId > 0) {
                 $scope = $this->portal === null ? '' : " AND status = 'asignado'
                     AND tipo_movimiento <> 'Abono por comisión' AND banco NOT IN ('STP', '99')"
@@ -410,6 +506,40 @@ final class InvoiceRepository
                 $this->pdo->rollBack();
             }
             throw $exception;
+        }
+    }
+
+    private function updateDraftDetails(int $invoiceId, array $original, array $details): void
+    {
+        $remaining = array_fill_keys(array_column($original, 'detail_id'), true);
+        $insert = $this->pdo->prepare('INSERT INTO detalle_factura
+            (id_factura, id_producto, cantidad, precio_unitario, precio_con_iva, precio_neto, precio_neto_iva, concepto, iva)
+            VALUES (:invoice, :product, :quantity, :unit_net, :unit_gross, :net, :gross, :description, :tax)');
+        $update = $original === [] ? null : $this->pdo->prepare('UPDATE detalle_factura SET
+            id_producto = :product, cantidad = :quantity, precio_unitario = :unit_net, precio_con_iva = :unit_gross,
+            precio_neto = :net, precio_neto_iva = :gross, concepto = :description, iva = :tax
+            WHERE id_factura = :invoice AND id = :detail_id');
+        foreach ($details as $detail) {
+            $params = ['invoice' => $invoiceId, 'product' => $detail['concept']['id'],
+                'quantity' => $detail['quantity'], 'unit_net' => round($detail['netUnit'], 6),
+                'unit_gross' => $detail['grossUnit'], 'net' => $detail['net'], 'gross' => $detail['gross'],
+                'description' => $detail['description'], 'tax' => $detail['tax']];
+            $id = $detail['detailId'];
+            if ($id === 0) {
+                $insert->execute($params);
+                continue;
+            }
+            if ($update === null || !isset($remaining[$id])) {
+                throw new RuntimeException('Una partida no pertenece a la prefactura.');
+            }
+            $update->execute($params + ['detail_id' => $id]);
+            unset($remaining[$id]);
+        }
+        if ($remaining !== []) {
+            $ids = array_keys($remaining);
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            $delete = $this->pdo->prepare("DELETE FROM detalle_factura WHERE id_factura = ? AND id IN ({$placeholders})");
+            $delete->execute([$invoiceId, ...$ids]);
         }
     }
 

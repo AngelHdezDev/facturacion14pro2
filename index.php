@@ -168,7 +168,7 @@ if (isset($_GET['global_search']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
     try {
         $results = global_search_repository()->search($query, current_operator_id());
         $total = array_sum(array_map('count', $results));
-        echo json_encode(['ok' => true, 'query' => $query, 'results' => $results, 'total' => $total],
+        echo json_encode(['ok' => true, 'query' => $query, 'results' => App\PortalText::repairValues($results), 'total' => $total],
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     } catch (Throwable) {
         http_response_code(500);
@@ -187,13 +187,14 @@ if (isset($_GET['document']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
         }
         $documentType = (string) $_GET['document'];
         $documentKind = match ($documentType) {
-            'invoice_pdf', 'invoice_xml', 'invoice_pre_xml' => 'factura',
+            'invoice_pdf', 'invoice_pre_pdf', 'invoice_xml', 'invoice_pre_xml' => 'factura',
             'complement_pdf', 'complement_xml' => 'complemento',
             default => throw new RuntimeException('Tipo de documento no disponible.'),
         };
         $clientPortal->assertDocument($documentKind, (int) $documentId);
         $document = match ($documentType) {
             'invoice_pdf' => pdf_document_service()->invoice((int) $documentId),
+            'invoice_pre_pdf' => pdf_document_service()->invoice((int) $documentId, true),
             'invoice_xml' => invoice_email_service()->xmlDocument((int) $documentId, false),
             'invoice_pre_xml' => invoice_email_service()->xmlDocument((int) $documentId, true),
             'complement_pdf' => pdf_document_service()->complement((int) $documentId),
@@ -201,7 +202,8 @@ if (isset($_GET['document']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
             default => throw new RuntimeException('Tipo de documento no disponible.'),
         };
         header('Content-Type: ' . (str_ends_with($documentType, '_xml') ? 'application/xml; charset=UTF-8' : 'application/pdf'));
-        header('Content-Disposition: ' . (str_ends_with($documentType, '_xml') ? 'attachment' : 'inline') . '; filename="' . $document['filename'] . '"');
+        $download = str_ends_with($documentType, '_xml') || $documentType === 'invoice_pre_pdf';
+        header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="' . $document['filename'] . '"');
         header('Content-Length: ' . strlen($document['bytes']));
         header('Cache-Control: private, no-store');
         echo $document['bytes'];
@@ -301,7 +303,7 @@ $withMovementReturn = static function (string $route) use ($movementReturnUrl, $
     }
     return $parameters === [] ? $route : $route . '&' . http_build_query($parameters);
 };
-$invoiceModule = in_array($invoiceView, ['list', 'create', 'complements', 'provider-upload'], true);
+$invoiceModule = in_array($invoiceView, ['list', 'create', 'edit', 'complements', 'provider-upload'], true);
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $complementView = (string) ($_GET['complement'] ?? '');
@@ -401,7 +403,7 @@ if ($invoiceModule && isset($_GET['data'])) {
             'concepts' => invoice_repository()->concepts((int) ($_GET['company'] ?? 0)),
             default => throw new RuntimeException('Catálogo de facturación desconocido.'),
         };
-        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+        echo json_encode(['ok' => true, 'data' => App\PortalText::repairValues($data)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     } catch (PDOException | JsonException $exception) {
         error_log('Catálogo de facturación: ' . $exception->getMessage());
         http_response_code(500);
@@ -434,7 +436,7 @@ if ($complementModule && isset($_GET['data'])) {
             ),
             default => throw new RuntimeException('Consulta de complementos desconocida.'),
         };
-        echo json_encode(['ok' => true, 'data' => $data], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        echo json_encode(['ok' => true, 'data' => App\PortalText::repairValues($data)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     } catch (RuntimeException $exception) {
         http_response_code(422);
         echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -449,6 +451,9 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         verify_csrf();
         $postAction = (string) ($_POST['action'] ?? '');
+        if (($invoiceView === 'edit') !== ($postAction === 'invoice_update')) {
+            throw new RuntimeException('Acción de edición no permitida.');
+        }
         if ($invoiceView === 'provider-upload') {
             if ($postAction !== 'provider_upload') {
                 throw new RuntimeException('Acción de proveedor no permitida.');
@@ -549,11 +554,13 @@ try {
                 throw new RuntimeException('Acción de complemento no permitida.');
             }
         } elseif ($invoiceModule) {
-            if (in_array($postAction, ['invoice_create', 'invoice_stamp'], true)) {
+            if (in_array($postAction, ['invoice_create', 'invoice_update', 'invoice_stamp'], true)) {
                 $operatorId = current_operator_id();
                 $isNewInvoice = $postAction === 'invoice_create';
-                $stampOnSave = $isNewInvoice && ($_POST['stamp_on_save'] ?? '') === '1';
-                if ($isNewInvoice) {
+                $isEditingInvoice = $postAction === 'invoice_update';
+                $stampOnSave = ($isNewInvoice || $isEditingInvoice) && ($_POST['stamp_on_save'] ?? '') === '1';
+                $savedRevision = null;
+                if ($isNewInvoice || $isEditingInvoice) {
                     if ($stampOnSave) {
                         $submission = $_POST['stamp_submission'] ?? '';
                         if (!is_string($submission) || preg_match('/^[a-f0-9]{32}$/D', $submission) !== 1) {
@@ -565,10 +572,17 @@ try {
                         }
                         ignore_user_abort(true);
                     }
-                    $invoiceId = invoice_repository()->create($_POST, $operatorId, $movementCompanyId);
+                    if ($isEditingInvoice) {
+                        $invoiceId = (int) $id;
+                        $savedRevision = invoice_repository()->updatePending($invoiceId, $_POST);
+                    } else {
+                        $invoiceId = invoice_repository()->create($_POST, $operatorId, $movementCompanyId);
+                    }
                     if (!$stampOnSave) {
-                        flash('success', 'Factura #' . $invoiceId . ' guardada con sus conceptos y relaciones. Quedó pendiente de timbrado.');
-                        redirect($withMovementReturn('?invoice=list'));
+                        flash('success', $isEditingInvoice
+                            ? 'Se guardaron los cambios de la prefactura. Sigue pendiente de timbrado.'
+                            : 'Factura #' . $invoiceId . ' guardada con sus conceptos y relaciones. Quedó pendiente de timbrado.');
+                        redirect($withMovementReturn($isEditingInvoice ? '?invoice=list&pending=1' : '?invoice=list'));
                     }
                     $_SESSION['invoice_stamp_submissions'][$submission] = $invoiceId;
                     $_SESSION['invoice_stamp_submissions'] = array_slice($_SESSION['invoice_stamp_submissions'], -50, null, true);
@@ -579,7 +593,7 @@ try {
                 @set_time_limit(0);
                 try {
                     $clientPortal->assertDocument('factura', $invoiceId, true);
-                    $message = fiscal_document_service()->stampInvoice($invoiceId, $operatorId);
+                    $message = fiscal_document_service()->stampInvoice($invoiceId, $operatorId, $savedRevision);
                 } catch (Throwable $stampException) {
                     if (!$stampOnSave) throw $stampException;
                     flash('error', 'La factura #' . $invoiceId . ' se guardó, pero no se pudo confirmar el timbrado. '
@@ -596,7 +610,7 @@ try {
                     $message .= ' La factura quedó timbrada, pero el correo automático no pudo completarse: ' . $emailException->getMessage();
                 }
                 flash('success', $stampOnSave ? 'Factura #' . $invoiceId . ' guardada. ' . $message : $message);
-                redirect($withMovementReturn($stampOnSave ? '?invoice=list&q=' . $invoiceId : '?invoice=list'));
+                redirect($withMovementReturn($stampOnSave || $invoicePendingOnly ? '?invoice=list&q=' . $invoiceId : '?invoice=list'));
             } elseif ($postAction === 'invoice_resend') {
                 $invoiceId = (int) ($_POST['id'] ?? 0);
                 $clientPortal->assertDocument('factura', $invoiceId);
@@ -624,7 +638,7 @@ try {
     $route = $complementModule ? 'complement' : 'invoice';
     $view = $complementModule ? $complementView : $invoiceView;
     $query = [$route => $view ?: 'list'];
-    foreach (['id', 'payment_id', 'invoice_id'] as $parameter) {
+    foreach (['id', 'payment_id', 'invoice_id', 'pending'] as $parameter) {
         if (isset($_GET[$parameter])) {
             $query[$parameter] = (int) $_GET[$parameter];
         }
@@ -635,6 +649,15 @@ $flash = take_flash();
 $complementPrefill = null;
 $complementPaymentPrefill = null;
 $invoicePaymentPrefill = null;
+$invoiceDraft = null;
+if ($invoiceView === 'edit') {
+    try {
+        $invoiceDraft = invoice_repository()->pendingDraft((int) $id);
+    } catch (RuntimeException $exception) {
+        flash('error', $exception->getMessage());
+        redirect('?invoice=list&pending=1');
+    }
+}
 if ($complementView === 'create' && isset($_GET['invoice_id']) && $movementPaymentId === null) {
     try {
         $sourceInvoiceId = filter_var($_GET['invoice_id'], FILTER_VALIDATE_INT) ?: 0;
@@ -675,6 +698,7 @@ $pageTitle = match (true) {
     $companyModule => 'Seleccionar empresa',
     $securityModule => 'Llaves de acceso',
     $invoiceView === 'create' => 'Crear factura',
+    $invoiceView === 'edit' => 'Editar prefactura',
     $invoiceView === 'provider-upload' => 'Agregar proveedor',
     $invoiceView === 'complements' => 'Complementos asociados',
     $invoiceModule => 'Facturas',
