@@ -30,10 +30,12 @@ final class InvoiceRepository
         bool $pendingStampOnly,
         bool $automaticOnly
     ): array {
-        $where = 'WHERE f.razon <> 132';
+        $where = 'WHERE f.razon <> 132 AND COALESCE(f.desactivado, 0) = 0';
         $where .= $this->portal?->scope('f.nombre', 'f.razon') ?? '';
         if ($pendingStampOnly) {
-            $where .= ' AND f.sello_sat IS NULL';
+            $where .= " AND TRIM(COALESCE(f.sello_sat, '')) = ''
+                AND TRIM(COALESCE(f.uuid, '')) = '' AND COALESCE(f.cancelado, 0) = 0
+                AND LOWER(TRIM(COALESCE(f.status, ''))) NOT IN ('timbrado', 'timbrada', 'cancelado', 'cancelada')";
             if ($dateFrom < self::PENDING_STAMP_START_DATE) {
                 $dateFrom = self::PENDING_STAMP_START_DATE;
             }
@@ -43,16 +45,21 @@ final class InvoiceRepository
         }
         $params = [];
         if ($search !== '') {
-            $textCondition = "CONCAT_WS(' ', CAST(f.id AS CHAR), CAST(f.folio AS CHAR), f.serie,
-                f.uuid, c.nombre, e.razon, cc.rfc, cc.razon_social, CAST(f.total_iva AS CHAR)) LIKE :search";
+            $searchable = "CONCAT_WS(' ', f.id, f.folio, f.serie, CONCAT(f.serie, f.folio),
+                CONCAT_WS('-', NULLIF(f.serie, ''), f.folio),
+                f.uuid, c.nombre, e.razon, cc.rfc, cc.razon_social, f.total_iva)";
+            $matches = [];
+            foreach (PortalText::searchVariants($search) as $index => $term) {
+                $parameter = 'search_' . $index;
+                $matches[] = "{$searchable} LIKE :{$parameter} ESCAPE '!'";
+                $params[$parameter] = '%' . strtr($term, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            }
             $amount = self::numericSearchValue($search);
-            $where .= $amount !== null
-                ? " AND (f.total_iva = :search_amount OR {$textCondition})"
-                : " AND {$textCondition}";
-            $params['search'] = '%' . $search . '%';
             if ($amount !== null) {
+                $matches[] = 'CAST(f.total_iva AS DECIMAL(20, 2)) = :search_amount';
                 $params['search_amount'] = $amount;
             }
+            $where .= ' AND (' . implode(' OR ', $matches) . ')';
         }
         if ($dateFrom !== '') {
             $where .= ' AND f.fecha >= :date_from';
@@ -241,10 +248,11 @@ final class InvoiceRepository
             INNER JOIN clientes c ON c.id = f.nombre
             INNER JOIN empresas e ON e.id = f.razon
             INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta
-            WHERE f.id = :id' . ($this->portal?->scope('f.nombre', 'f.razon') ?? '') . ' LIMIT 1');
+            WHERE f.id = :id AND COALESCE(f.desactivado, 0) = 0'
+            . ($this->portal?->scope('f.nombre', 'f.razon') ?? '') . ' LIMIT 1');
         $invoiceQuery->execute(['id' => $invoiceId]);
         $invoice = $invoiceQuery->fetch();
-        if (!$invoice || (int) $invoice['metodo_pago'] !== 2) {
+        if (!$invoice) {
             return null;
         }
 
@@ -318,17 +326,28 @@ final class InvoiceRepository
 
     public function withWriteLock(int $id, callable $operation): mixed
     {
-        $name = 's14:invoice:' . $id;
+        return $this->withWriteLocks([$id], $operation);
+    }
+
+    private function withWriteLocks(array $ids, callable $operation): mixed
+    {
+        $held = [];
         $lock = $this->pdo->prepare('SELECT GET_LOCK(:name, 0)');
-        $lock->execute(['name' => $name]);
-        if ((int) $lock->fetchColumn() !== 1) {
-            throw new RuntimeException('Esta factura se está procesando. Revisa su estado antes de reintentar.');
-        }
+        $release = $this->pdo->prepare('SELECT RELEASE_LOCK(:name)');
         try {
+            foreach ($ids as $id) {
+                $name = 's14:invoice:' . $id;
+                $lock->execute(['name' => $name]);
+                if ((int) $lock->fetchColumn() !== 1) {
+                    throw new RuntimeException('La factura #' . $id . ' se está procesando. Revisa su estado antes de reintentar.');
+                }
+                $held[] = $name;
+            }
             return $operation();
         } finally {
-            $release = $this->pdo->prepare('SELECT RELEASE_LOCK(:name)');
-            $release->execute(['name' => $name]);
+            foreach ($held as $name) {
+                $release->execute(['name' => $name]);
+            }
         }
     }
 
@@ -543,44 +562,59 @@ final class InvoiceRepository
         }
     }
 
-    public function deletePending(int $id): void
+    public function deactivatePending(array $selection): int
     {
-        $this->pdo->beginTransaction();
-        try {
-            $query = $this->pdo->prepare('SELECT id, uuid FROM facturas WHERE id = :id'
-                . ($this->portal?->scope('nombre') ?? '') . ' FOR UPDATE');
-            $query->execute(['id' => $id]);
-            $invoice = $query->fetch();
-            if (!$invoice) throw new RuntimeException('La factura solicitada no existe.');
-            if (trim((string) ($invoice['uuid'] ?? '')) !== '') {
-                throw new RuntimeException('Una factura timbrada no puede eliminarse desde este módulo.');
-            }
-            $relations = $this->pdo->prepare('SELECT COUNT(*) FROM facturar_rel_complementos WHERE id_factura = :id');
-            $relations->execute(['id' => $id]);
-            if ((int) $relations->fetchColumn() > 0) {
-                throw new RuntimeException('La factura está relacionada con un complemento de pago y no puede eliminarse.');
-            }
-            if ($this->portal !== null) {
-                $payments = $this->pdo->prepare('SELECT nombre FROM pagos WHERE id_factura = :id FOR UPDATE');
-                $payments->execute(['id' => $id]);
-                foreach ($payments->fetchAll(PDO::FETCH_COLUMN) as $walletId) {
-                    $this->portal->assertWallet($walletId);
-                }
-            }
-            $this->pdo->prepare('UPDATE pagos SET id_factura = NULL WHERE id_factura = :id'
-                . ($this->portal?->scope('nombre') ?? ''))->execute(['id' => $id]);
-            $this->pdo->prepare('DELETE FROM detalle_factura WHERE id_factura = :id')->execute(['id' => $id]);
-            $favoriteTable = $this->pdo->query("SELECT COUNT(*) FROM information_schema.tables
-                WHERE table_schema = DATABASE() AND table_name = 'facturas_fav'")->fetchColumn();
-            if ((int) $favoriteTable > 0) {
-                $this->pdo->prepare('DELETE FROM facturas_fav WHERE id_factura = :id')->execute(['id' => $id]);
-            }
-            $this->pdo->prepare('DELETE FROM facturas WHERE id = :id')->execute(['id' => $id]);
-            $this->pdo->commit();
-        } catch (Throwable $exception) {
-            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
-            throw $exception;
+        if ($selection === [] || count($selection) > 50) {
+            throw new RuntimeException('Selecciona entre 1 y 50 prefacturas para eliminar.');
         }
+        $ids = [];
+        foreach ($selection as $value) {
+            $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false) {
+                throw new RuntimeException('La selección contiene una prefactura no válida.');
+            }
+            $ids[] = $id;
+        }
+        $ids = array_values(array_unique($ids));
+        sort($ids, SORT_NUMERIC);
+
+        return $this->withWriteLocks($ids, function () use ($ids): int {
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            $this->pdo->beginTransaction();
+            try {
+                $query = $this->pdo->prepare("SELECT id, uuid, sello_sat, status, cancelado, desactivado,
+                    CASE WHEN TRIM(COALESCE(xml_firmado, '')) <> '' THEN 1 ELSE 0 END AS has_signed_xml
+                    FROM facturas WHERE id IN ({$placeholders})"
+                    . ($this->portal?->scope('nombre', 'razon') ?? '') . ' FOR UPDATE');
+                $query->execute($ids);
+                $invoices = $query->fetchAll();
+                if (count($invoices) !== count($ids)) {
+                    throw new RuntimeException('Alguna prefactura no está disponible para tu cartera y empresa seleccionada.');
+                }
+                foreach ($invoices as $invoice) {
+                    if (!self::isPendingDocument($invoice) || !empty($invoice['has_signed_xml'])) {
+                        throw new RuntimeException('La factura #' . $invoice['id'] . ' ya no se puede eliminar como prefactura.');
+                    }
+                }
+                $relations = $this->pdo->prepare("SELECT 1 FROM facturar_rel_complementos
+                    WHERE id_factura IN ({$placeholders}) LIMIT 1");
+                $relations->execute($ids);
+                if ($relations->fetchColumn() !== false) {
+                    throw new RuntimeException('Alguna prefactura está relacionada con un complemento de pago.');
+                }
+                $this->pdo->prepare("UPDATE facturas SET desactivado = 1 WHERE id IN ({$placeholders})")->execute($ids);
+                $this->pdo->prepare("UPDATE pagos p INNER JOIN facturas f
+                    ON f.id = p.id_factura AND f.id_pago = p.id AND f.nombre = p.nombre
+                    SET p.id_factura = NULL WHERE f.id IN ({$placeholders})")->execute($ids);
+                $this->pdo->commit();
+                return count($ids);
+            } catch (Throwable $exception) {
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
+                throw $exception;
+            }
+        });
     }
 
     private function exists(string $table, int $id): bool

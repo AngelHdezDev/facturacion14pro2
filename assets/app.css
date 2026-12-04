@@ -1308,13 +1308,26 @@ textarea:focus {
     white-space: normal;
 }
 
-.prefactura-actions {
+.invoice-table th:has(#prefacturaSelectAll) {
+    width: 40px;
+}
+
+.invoice-table th:last-child {
+    width: 110px;
+}
+
+.invoice-table th.invoice-issued-actions-heading {
+    width: 200px;
+}
+
+.invoice-issued-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
 }
 
-.prefactura-actions .button {
+.invoice-issued-actions .button {
+    text-align: left;
     white-space: normal;
 }
 

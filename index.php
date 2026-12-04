@@ -213,10 +213,10 @@ if (isset($_GET['document']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
         header('Content-Type: text/plain; charset=UTF-8');
         echo $exception->getMessage();
     } catch (Throwable $exception) {
-        error_log('PDF fiscal local: ' . $exception->getMessage());
+        error_log('Documento fiscal: ' . $exception->getMessage());
         http_response_code(500);
         header('Content-Type: text/plain; charset=UTF-8');
-        echo 'No fue posible generar el documento PDF.';
+        echo 'No fue posible generar el documento solicitado.';
     }
     exit;
 }
@@ -229,7 +229,8 @@ if (isset($_GET['invoice_email']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = invoice_email_service()->send(
             (int) ($_POST['invoice_id'] ?? 0),
             (string) ($_POST['email'] ?? ''),
-            current_operator_id()
+            current_operator_id(),
+            requireStampedDocument: true,
         );
         $accepted = in_array((string) ($result['status'] ?? ''), ['sent', 'queued', 'scheduled'], true);
         if (!$accepted) http_response_code(422);
@@ -307,6 +308,7 @@ $withMovementReturn = static function (string $route) use ($movementReturnUrl, $
 $invoiceModule = in_array($invoiceView, ['list', 'create', 'edit', 'complements', 'provider-upload'], true);
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
+$documentListSearch = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 160) : '';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
 $canIssueFiscalDocuments = $hasWallet && ($movementPaymentId !== null || $clientPortal->companies() !== []);
@@ -325,7 +327,7 @@ $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT) ?: null;
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
     && (($invoiceModule && $invoiceView === 'list') || ($complementModule && $complementView === 'list'))) {
     try {
-        $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 160);
+        $search = $documentListSearch;
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
         if ($invoiceModule) {
             $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly);
@@ -624,9 +626,10 @@ try {
                 flash('success', 'Se prepararon el PDF y el XML de Sistema 14 para el correo del cliente. ' . ($result['message'] ?? ''));
                 redirect('?invoice=list');
             } elseif ($postAction === 'invoice_delete') {
-                invoice_repository()->deletePending((int) ($_POST['id'] ?? 0));
-                flash('success', 'Factura pendiente eliminada junto con sus conceptos.');
-                redirect('?invoice=list');
+                $selection = $_POST['invoice_ids'] ?? [$_POST['id'] ?? null];
+                $count = invoice_repository()->deactivatePending(is_array($selection) ? $selection : []);
+                flash('success', $count === 1 ? 'Prefactura eliminada del listado.' : "{$count} prefacturas eliminadas del listado.");
+                redirect($invoicePendingOnly ? '?invoice=list&pending=1' : '?invoice=list');
             } else {
                 throw new RuntimeException('Acción de facturación no permitida.');
             }
@@ -850,8 +853,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <div class="glass-modal-icon invoice-email-icon" aria-hidden="true">@</div>
         <div class="glass-modal-copy">
             <p class="eyebrow">Mailchimp Transactional</p>
-            <h2 id="invoiceEmailTitle">Enviar factura por correo</h2>
-            <p id="invoiceEmailDescription">Se adjuntará el PDF generado por Sistema 14 y el XML cuando esté disponible.</p>
+            <h2 id="invoiceEmailTitle">Enviar PDF y XML por correo</h2>
+            <p id="invoiceEmailDescription">El correo incluye el PDF y el XML timbrado de la factura.</p>
         </div>
         <form id="invoiceEmailForm" class="invoice-email-form" data-endpoint="?invoice_email=1">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

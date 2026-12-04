@@ -177,6 +177,26 @@
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !recordContextMenu.hidden) closeRecordMenu();
     });
+
+    const prefacturaSelection = document.getElementById('prefacturaSelectionForm');
+    if (prefacturaSelection) {
+        const selectAll = document.getElementById('prefacturaSelectAll');
+        const choices = Array.from(document.querySelectorAll('input[form="prefacturaSelectionForm"]'));
+        const removeSelected = prefacturaSelection.querySelector('button[type="submit"]');
+        const syncSelection = () => {
+            const count = choices.filter((choice) => choice.checked).length;
+            selectAll.checked = count > 0 && count === choices.length;
+            selectAll.indeterminate = count > 0 && count < choices.length;
+            removeSelected.disabled = count === 0;
+        };
+        selectAll.disabled = choices.length === 0;
+        selectAll.addEventListener('change', () => {
+            choices.forEach((choice) => { choice.checked = selectAll.checked; });
+            syncSelection();
+        });
+        choices.forEach((choice) => choice.addEventListener('change', syncSelection));
+        syncSelection();
+    }
     window.addEventListener('resize', closeRecordMenu);
     document.addEventListener('scroll', closeRecordMenu, true);
 

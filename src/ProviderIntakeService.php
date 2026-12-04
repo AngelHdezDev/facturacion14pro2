@@ -23,8 +23,15 @@ final class ProviderIntakeService
         $path = $this->storage->store($upload, $walletId, $operatorId);
 
         try {
-            $query = $this->pdo->prepare('INSERT INTO preingreso_provedores (id_usuario, id_cartera, ruta_relativa, procesado)
-                VALUES (:operator, :wallet, :path, 0)');
+            $columns = $this->pdo->query("SHOW COLUMNS FROM preingreso_provedores WHERE Field IN ('id_usuario', 'id_usario')")
+                ->fetchAll(PDO::FETCH_COLUMN);
+            $userColumn = match (true) {
+                in_array('id_usuario', $columns, true) => 'id_usuario',
+                in_array('id_usario', $columns, true) => 'id_usario',
+                default => throw new RuntimeException('La tabla preingreso_provedores no tiene id_usuario ni id_usario.'),
+            };
+            $query = $this->pdo->prepare("INSERT INTO preingreso_provedores ({$userColumn}, id_cartera, ruta_relativa, procesado)
+                VALUES (:operator, :wallet, :path, 0)");
             $query->execute(['operator' => $operatorId, 'wallet' => $walletId, 'path' => $path]);
         } catch (Throwable $exception) {
             error_log('Registro de preingreso de proveedor: ' . $exception->getMessage());

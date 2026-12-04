@@ -110,7 +110,7 @@ final class GlobalSearchRepository
             LEFT JOIN clientes c ON c.id = f.nombre
             LEFT JOIN empresas e ON e.id = f.razon
             LEFT JOIN claves_cortas cc ON cc.id = f.id_clave_corta
-            WHERE {$condition}{$access}
+            WHERE COALESCE(f.desactivado, 0) = 0 AND {$condition}{$access}
             ORDER BY (CAST(f.id AS CHAR) = :exact) DESC, f.id DESC LIMIT {$limit}");
         $query->execute($params);
 

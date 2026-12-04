@@ -32,6 +32,21 @@ final class PortalText
         return $value;
     }
 
+    public static function searchVariants(string $value): array
+    {
+        $variants = [$value];
+        if (preg_match('/[^\x00-\x7F]/u', $value) === 1) {
+            $variants[] = self::repair($value);
+            // El listado corrige al mostrar, pero la consulta compara con el texto almacenado.
+            foreach ([$value, mb_strtoupper($value, 'UTF-8'), mb_strtolower($value, 'UTF-8')] as $text) {
+                foreach (['Windows-1252', 'ISO-8859-1'] as $encoding) {
+                    $variants[] = mb_convert_encoding($text, 'UTF-8', $encoding);
+                }
+            }
+        }
+        return array_values(array_unique($variants));
+    }
+
     public static function repairValues(array $values): array
     {
         array_walk_recursive($values, static function (mixed &$value): void {

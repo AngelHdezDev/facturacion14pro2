@@ -64,7 +64,7 @@ final class InvoiceEmailService
             : $this->invoice($invoiceId);
         $stamped = trim((string) ($invoice['uuid'] ?? '')) !== '';
         if ($requireStampedDocument && !$stamped) {
-            throw new RuntimeException('La factura se timbró, pero el UUID todavía no está disponible para preparar el correo.');
+            throw new RuntimeException('La factura debe tener un UUID de timbrado para enviar el PDF y el XML.');
         }
         if (!$allowRapidDuplicate) $this->preventRapidDuplicate($invoiceId, $recipient);
         $pdf = $this->documents->invoice($invoiceId);

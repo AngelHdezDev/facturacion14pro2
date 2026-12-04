@@ -20,7 +20,7 @@ El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/factur
 
 Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incluye el archivo en `provider_document` y el token del formulario en `csrf_token`, junto con la cookie de sesión del portal. Se admiten PDF, JPG y PNG de hasta 10 MB.
 
-Si la base del portal todavía no tiene la tabla, créala con `database/migrations/20261204_create_preingreso_provedores.sql`. Cada carga registra `id_usuario`, `id_cartera`, `ruta_relativa` y `procesado = 0` en `preingreso_provedores`. Los archivos se guardan directamente en `storage/10.io/csftemp/`.
+Cada carga agrega un registro a `preingreso_provedores` con `id_cartera`, `ruta_relativa` y `procesado = 0`. El usuario se guarda en `id_usuario` o, si esa columna no existe, en `id_usario` para la variante de producción. Los archivos se guardan directamente en `storage/10.io/csftemp/`.
 
 La API responde con HTTP `201` y JSON con `ok: true`, `preingreso_id` y `path`. El campo `path` sigue siendo relativo al proyecto. Los errores se devuelven como JSON con `ok: false` y `message`.
 

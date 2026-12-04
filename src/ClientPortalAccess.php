@@ -248,6 +248,7 @@ final class ClientPortalAccess
         foreach (array_chunk($ids, 1000) as $batch) {
             $placeholders = implode(',', array_fill(0, count($batch), '?'));
             $query = $this->pdo->prepare("SELECT id, razon FROM {$table} WHERE id IN ({$placeholders})"
+                . ($kind === 'factura' ? ' AND COALESCE(desactivado, 0) = 0' : '')
                 . $this->scope('nombre', $includeWalletCompanies ? null : 'razon'));
             $query->execute($batch);
             $visible += $query->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -258,7 +259,9 @@ final class ClientPortalAccess
     public function assertDocument(string $kind, int $id, bool $issuing = false): void
     {
         $table = $this->documentTable($kind);
-        $query = $this->pdo->prepare("SELECT razon FROM {$table} WHERE id = :id" . $this->scope('nombre', 'razon'));
+        $query = $this->pdo->prepare("SELECT razon FROM {$table} WHERE id = :id"
+            . ($kind === 'factura' ? ' AND COALESCE(desactivado, 0) = 0' : '')
+            . $this->scope('nombre', 'razon'));
         $query->execute(['id' => $id]);
         $companyId = $query->fetchColumn();
         if ($companyId === false) {
