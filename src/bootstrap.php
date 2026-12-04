@@ -97,6 +97,11 @@ function provider_document_storage(): App\ProviderDocumentStorage
     return new App\ProviderDocumentStorage(APP_ROOT . '/' . App\ProviderDocumentStorage::RELATIVE_ROOT);
 }
 
+function provider_intake_service(): App\ProviderIntakeService
+{
+    return new App\ProviderIntakeService(db(), provider_document_storage());
+}
+
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));
 
 require_once APP_ROOT . '/vendor/autoload.php';

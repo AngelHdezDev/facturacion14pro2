@@ -32,7 +32,7 @@ function handle_provider_document_api(string $operation, ProviderDocumentStorage
     }
     $path = $_GET['path'] ?? null;
     if (!is_string($path)) {
-        send_provider_document_json(400, ['ok' => false, 'message' => 'Envía la ruta relativa en el parámetro path.']);
+        send_provider_document_json(400, ['ok' => false, 'message' => 'Envía la ruta del documento en el parámetro path.']);
     }
 
     try {

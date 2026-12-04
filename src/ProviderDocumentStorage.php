@@ -55,17 +55,22 @@ final class ProviderDocumentStorage
         if (!is_dir($this->root) && !@mkdir($this->root, 0700, true) && !is_dir($this->root)) {
             throw new RuntimeException('No fue posible preparar la carpeta de documentos de proveedor.');
         }
+        $root = realpath($this->root);
+        if ($root === false) {
+            throw new RuntimeException('No fue posible resolver la carpeta de documentos de proveedor.');
+        }
         $name = date('Ymd-His') . '-' . bin2hex(random_bytes(16)) . '.' . $extension;
-        if (!@move_uploaded_file($source, $this->root . '/' . $name)) {
+        $absolutePath = $root . DIRECTORY_SEPARATOR . $name;
+        if (!@move_uploaded_file($source, $absolutePath)) {
             throw new RuntimeException('No fue posible guardar el documento de proveedor.');
         }
-        return $name;
+        return self::RELATIVE_ROOT . '/' . $name;
     }
 
     /** @return array{name: string, stream: resource, mime: string}|null */
-    public function open(string $relativePath): ?array
+    public function open(string $path): ?array
     {
-        $file = $this->resolveFile($relativePath);
+        $file = $this->resolveFile($path);
         if ($file === null) {
             return null;
         }
@@ -82,9 +87,9 @@ final class ProviderDocumentStorage
         return ['name' => $name, 'stream' => $stream, 'mime' => $mime];
     }
 
-    public function delete(string $relativePath): bool
+    public function delete(string $path): bool
     {
-        $file = $this->resolveFile($relativePath);
+        $file = $this->resolveFile($path);
         if ($file === null) {
             return false;
         }
@@ -98,15 +103,20 @@ final class ProviderDocumentStorage
         return true;
     }
 
-    private function resolveFile(string $relativePath): ?string
+    private function resolveFile(string $path): ?string
     {
-        $prefix = self::RELATIVE_ROOT . '/';
-        $name = substr($relativePath, strlen($prefix));
-        if (!str_starts_with($relativePath, $prefix)
-            || !preg_match('/^\d{8}-\d{6}-[a-f0-9]{32}\.(?:pdf|jpg|png)$/D', $name)) {
-            throw new UnexpectedValueException('La ruta debe ser la devuelta por la carga de csftemp.');
-        }
         $root = realpath($this->root);
+        $path = DIRECTORY_SEPARATOR === '\\' ? str_replace('\\', '/', $path) : $path;
+        $prefix = self::RELATIVE_ROOT . '/';
+        $absolutePrefix = $root === false ? null : str_replace(DIRECTORY_SEPARATOR, '/', $root) . '/';
+        if ($absolutePrefix !== null && str_starts_with($path, $absolutePrefix)) {
+            $prefix = $absolutePrefix;
+        }
+        $name = substr($path, strlen($prefix));
+        if (!str_starts_with($path, $prefix)
+            || !preg_match('/^\d{8}-\d{6}-[a-f0-9]{32}\.(?:pdf|jpg|png)$/D', $name)) {
+            throw new UnexpectedValueException('La ruta debe identificar un archivo guardado en csftemp.');
+        }
         if ($root === false) {
             return null;
         }

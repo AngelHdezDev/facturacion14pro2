@@ -58,11 +58,12 @@ if ($providerUploadApi) {
         exit;
     }
     try {
-        $path = provider_document_storage()->store($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
+        $intake = provider_intake_service()->register($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
         http_response_code(201);
         echo json_encode([
             'ok' => true,
-            'path' => App\ProviderDocumentStorage::RELATIVE_ROOT . '/' . $path,
+            'path' => $intake['path'],
+            'preingreso_id' => $intake['id'],
         ], JSON_UNESCAPED_SLASHES);
     } catch (UnexpectedValueException $exception) {
         http_response_code(422);
@@ -459,7 +460,7 @@ try {
                 throw new RuntimeException('Acción de proveedor no permitida.');
             }
             $upload = $_FILES['provider_document'] ?? [];
-            provider_document_storage()->store($upload, $clientPortal->walletId, current_operator_id());
+            provider_intake_service()->register($upload, $clientPortal->walletId, current_operator_id());
             $originalName = basename(str_replace('\\', '/', (string) ($upload['name'] ?? '')));
             $message = $originalName === ''
                 ? 'El archivo quedó guardado en csftemp.'
