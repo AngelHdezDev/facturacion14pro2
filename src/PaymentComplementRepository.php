@@ -72,7 +72,17 @@ final class PaymentComplementRepository
     ): array {
         $page = max(1, $page);
         $offset = ($page - 1) * $perPage;
-        $limit = $perPage + 1;
+        $rows = $this->listRows($search, $dateFrom, $dateTo, $perPage + 1, $offset);
+        $hasNext = count($rows) > $perPage;
+        if ($hasNext) {
+            array_pop($rows);
+        }
+        return ['rows' => $this->withListDetails($rows), 'page' => $page, 'hasNext' => $hasNext];
+    }
+
+    private function listRows(string $search, string $dateFrom, string $dateTo, ?int $limit = null, int $offset = 0): array
+    {
+        $pagination = $limit === null ? '' : " LIMIT {$limit} OFFSET {$offset}";
         [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo);
         $query = $this->pdo->prepare("SELECT fc.id, fc.serie, fc.folio, fc.razon AS company_id, fc.total_factura,
             fc.uuid, fc.fecha_timbrado, fc.fecha_pago, fc.status, fc.status_error,
@@ -81,14 +91,9 @@ final class PaymentComplementRepository
             cc.razon_social AS receptor, cc.rfc, fp.forma_pago"
             . self::LIST_FROM . "
             LEFT JOIN formas_pago fp ON fp.id = fc.forma_pago
-            {$where} ORDER BY fc.id DESC LIMIT {$limit} OFFSET {$offset}");
+            {$where} ORDER BY fc.id DESC{$pagination}");
         $query->execute($params);
-        $rows = $query->fetchAll();
-        $hasNext = count($rows) > $perPage;
-        if ($hasNext) {
-            array_pop($rows);
-        }
-        return ['rows' => $this->withListDetails($rows), 'page' => $page, 'hasNext' => $hasNext];
+        return $query->fetchAll();
     }
 
     private function withListDetails(array $rows): array
@@ -122,7 +127,11 @@ final class PaymentComplementRepository
 
     public function exportRows(string $search, string $dateFrom = '', string $dateTo = ''): array
     {
-        return $this->paginate($search, 1, 10000, $dateFrom, $dateTo)['rows'];
+        $rows = [];
+        foreach (array_chunk($this->listRows($search, $dateFrom, $dateTo), 1000) as $batch) {
+            array_push($rows, ...$this->withListDetails($batch));
+        }
+        return $rows;
     }
 
     public function formData(): array

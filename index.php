@@ -383,6 +383,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
     try {
         $search = $documentListSearch;
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
+        if ($search === '' && $dateFrom === '' && $dateTo === '') {
+            http_response_code(422);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo $invoiceModule ? 'Ingresa una búsqueda o una fecha para exportar las facturas.'
+                : 'Ingresa una búsqueda o una fecha para exportar los complementos.';
+            exit;
+        }
         if ($invoiceModule) {
             $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod);
             $headers = [

@@ -75,6 +75,19 @@
         select.addEventListener('change', () => select.form?.requestSubmit());
     });
 
+    document.querySelectorAll('[data-document-export]').forEach((button) => {
+        const fields = ['q', 'from', 'to'].map((name) => button.form.elements.namedItem(name));
+        const updateExportButton = () => {
+            button.disabled = !fields.some((field) => field.value.trim() !== '');
+        };
+        fields.forEach((field) => {
+            field.addEventListener('input', updateExportButton);
+            field.addEventListener('change', updateExportButton);
+        });
+        window.addEventListener('pageshow', updateExportButton);
+        updateExportButton();
+    });
+
     document.addEventListener('click', (event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const link = event.target.closest('a[href]');

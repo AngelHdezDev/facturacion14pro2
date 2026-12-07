@@ -166,7 +166,8 @@
                 'per_page' => $documentPerPage];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null]);
-            $invoiceHasSearchFilters = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '' || $invoicePaymentMethod !== '';
+            $canExportInvoices = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '';
+            $invoiceHasSearchFilters = $canExportInvoices || $invoicePaymentMethod !== '';
             ?>
             <section class="panel">
                 <div class="panel-heading list-tools">
@@ -196,7 +197,7 @@
                         </fieldset>
                         <button class="button" type="submit">Buscar</button>
                         <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver prefacturas (' . number_format($invoicePendingCount) . ')' ?></a>
-                        <a class="button" href="?<?= e(http_build_query($invoiceFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
+                        <button class="button" type="submit" name="export" value="xlsx" data-document-export<?= $canExportInvoices ? '' : ' disabled' ?>>Exportar a Excel</button>
                         <?php if ($invoiceHasSearchFilters): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
                 </div>

@@ -103,6 +103,7 @@
                 'complement' => 'list', 'q' => $complementSearch, 'from' => $complementFrom, 'to' => $complementTo,
                 'per_page' => $documentPerPage,
             ];
+            $canExportComplements = $complementSearch !== '' || $complementFrom !== '' || $complementTo !== '';
             ?>
             <section class="report-intro"><p>Complementos de recepción de pagos, sus facturas relacionadas y estado fiscal.</p><span class="operation-badge">CFDI tipo P</span></section>
             <section class="panel">
@@ -118,8 +119,8 @@
                         <label><span>Desde</span><input type="date" name="from" value="<?= e($complementFrom) ?>"></label>
                         <label><span>Hasta</span><input type="date" name="to" value="<?= e($complementTo) ?>"></label>
                         <button class="button" type="submit">Filtrar</button>
-                        <a class="button" href="?<?= e(http_build_query($complementFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
-                        <?php if ($complementSearch !== '' || $complementFrom !== '' || $complementTo !== ''): ?>
+                        <button class="button" type="submit" name="export" value="xlsx" data-document-export<?= $canExportComplements ? '' : ' disabled' ?>>Exportar a Excel</button>
+                        <?php if ($canExportComplements): ?>
                             <a class="button subtle" href="?<?= e(http_build_query(['complement' => 'list', 'per_page' => $documentPerPage])) ?>">Limpiar</a>
                         <?php endif; ?>
                     </form>

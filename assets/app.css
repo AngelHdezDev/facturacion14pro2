@@ -1441,6 +1441,11 @@ textarea:focus {
     min-width: 190px;
 }
 
+.document-filters [data-document-export]:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 .search {
     display: flex;
     align-items: flex-end;

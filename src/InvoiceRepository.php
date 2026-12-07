@@ -156,6 +156,29 @@ final class InvoiceRepository
         bool $automaticOnly = false,
         string $paymentMethod = '',
     ): array {
+        $page = max(1, $page);
+        $offset = ($page - 1) * $perPage;
+        $rows = $this->listRows($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentMethod, $perPage + 1, $offset);
+        $hasNext = count($rows) > $perPage;
+        if ($hasNext) {
+            array_pop($rows);
+        }
+        return [
+            'rows' => $rows, 'total' => count($rows), 'page' => $page,
+            'lastPage' => $page + ($hasNext ? 1 : 0), 'hasNext' => $hasNext, 'totalExact' => false,
+        ];
+    }
+
+    private function listRows(
+        string $search,
+        string $dateFrom,
+        string $dateTo,
+        bool $pendingStampOnly,
+        bool $automaticOnly,
+        string $paymentMethod,
+        ?int $limit = null,
+        int $offset = 0,
+    ): array {
         [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, paymentMethod: $paymentMethod);
         $joins = ' FROM facturas f ' . self::catalogJoins() . '
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
@@ -168,9 +191,7 @@ final class InvoiceRepository
                 GROUP BY rel.id_factura
             ) pagos_factura ON pagos_factura.id_factura = f.id
             LEFT JOIN usuarios u ON u.id = f.usuario_crea ';
-        $page = max(1, $page);
-        $offset = ($page - 1) * $perPage;
-        $fetchLimit = $perPage + 1;
+        $pagination = $limit === null ? '' : " LIMIT {$limit} OFFSET {$offset}";
         $paymentId = $this->portal === null ? 'f.id_pago' :
             '(SELECT p.id FROM pagos p WHERE p.id = f.id_pago' . $this->portal->scope('p.nombre') . ')';
         $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.serie, f.folio, f.total_iva, f.uuid, f.token,
@@ -183,17 +204,9 @@ final class InvoiceRepository
             c.nombre AS cliente, c.correo AS cliente_correo,
             e.razon AS empresa, cc.razon_social AS receptor, cc.rfc,
             fp.forma_pago, mp.metodo_pago, COALESCE(u.nombre, "AUTO") AS usuario' .
-            $joins . $where . " ORDER BY f.id DESC LIMIT {$fetchLimit} OFFSET {$offset}");
+            $joins . $where . ' ORDER BY f.id DESC' . $pagination);
         $query->execute($params);
-        $rows = $query->fetchAll();
-        $hasNext = count($rows) > $perPage;
-        if ($hasNext) {
-            array_pop($rows);
-        }
-        return [
-            'rows' => $rows, 'total' => count($rows), 'page' => $page,
-            'lastPage' => $page + ($hasNext ? 1 : 0), 'hasNext' => $hasNext, 'totalExact' => false,
-        ];
+        return $query->fetchAll();
     }
 
     public function exportRows(
@@ -205,7 +218,7 @@ final class InvoiceRepository
         string $paymentMethod = '',
     ): array
     {
-        return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentMethod)['rows'];
+        return $this->listRows($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, $paymentMethod);
     }
 
     private static function numericSearchValue(string $value): ?float
