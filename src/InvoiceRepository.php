@@ -129,7 +129,18 @@ final class InvoiceRepository
         bool $automaticOnly = false,
         string $paymentMethod = '',
     ): int {
-        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, true, $automaticOnly, paymentMethod: $paymentMethod);
+        return $this->countForList($search, $dateFrom, $dateTo, true, $automaticOnly, $paymentMethod);
+    }
+
+    public function countForList(
+        string $search,
+        string $dateFrom,
+        string $dateTo,
+        bool $pendingStampOnly,
+        bool $automaticOnly = false,
+        string $paymentMethod = '',
+    ): int {
+        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly, paymentMethod: $paymentMethod);
         $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins() . ' ' . $where);
         $query->execute($params);
         return (int) $query->fetchColumn();

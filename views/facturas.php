@@ -136,14 +136,21 @@
             <?php endif; ?>
         <?php else: ?>
             <?php
-            $invoicePage = max(1, (int) ($_GET['page'] ?? 1));
+            $invoicePageSizes = [25, 50, 100, 500];
+            $invoicePerPage = filter_var($_GET['per_page'] ?? null, FILTER_VALIDATE_INT);
+            $invoicePerPage = in_array($invoicePerPage, $invoicePageSizes, true) ? $invoicePerPage : 25;
             $invoiceSearch = $documentListSearch;
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
-            $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, 25, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod);
             $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentMethod);
+            $invoiceTotal = $invoicePendingOnly ? $invoicePendingCount
+                : invoice_repository()->countForList($invoiceSearch, $invoiceFrom, $invoiceTo, false, $invoiceAutomaticOnly, $invoicePaymentMethod);
+            $invoiceLastPage = max(1, (int) ceil($invoiceTotal / $invoicePerPage));
+            $invoicePage = min($invoiceLastPage, max(1, filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1));
+            $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, $invoicePerPage, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod);
             $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null,
-                'payment_method' => $invoicePaymentMethod === '' ? null : $invoicePaymentMethod];
+                'payment_method' => $invoicePaymentMethod === '' ? null : $invoicePaymentMethod,
+                'per_page' => $invoicePerPage];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null]);
             $invoiceHasSearchFilters = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '' || $invoicePaymentMethod !== '';
@@ -159,7 +166,7 @@
                                 : number_format(count($invoiceResult['rows'])) . ' resultados en esta página' ?>
                         </p>
                     </div>
-                    <form method="get" class="report-filters document-filters">
+                    <form method="get" id="invoiceListFilters" class="report-filters document-filters">
                         <input type="hidden" name="invoice" value="list">
                         <?php if ($invoicePendingOnly): ?><input type="hidden" name="pending" value="1"><?php endif; ?>
                         <?php if ($invoiceAutomaticOnly): ?><input type="hidden" name="automatic" value="1"><?php endif; ?>
@@ -265,7 +272,34 @@
                             ? 'No se encontraron facturas con esta búsqueda y los filtros activos.'
                             : 'No hay facturas para mostrar.' ?></td></tr>
                 </tbody></table></div>
-                <div class="pagination"><span>Página <?= $invoiceResult['page'] ?><?= $invoiceResult['hasNext'] ? ' · Hay más resultados' : '' ?></span><div><?php if ($invoiceResult['page'] > 1): ?><a class="button" href="?<?= e(http_build_query($invoiceFilters + ['page'=>$invoiceResult['page']-1])) ?>">← Anterior</a><?php endif; ?><?php if ($invoiceResult['hasNext']): ?><a class="button" href="?<?= e(http_build_query($invoiceFilters + ['page'=>$invoiceResult['page']+1])) ?>">Siguiente →</a><?php endif; ?></div></div>
+                <div class="pagination invoice-pagination">
+                    <div class="invoice-pagination-details">
+                        <span>Mostrando <strong data-invoice-shown><?= number_format(count($invoiceResult['rows'])) ?></strong>
+                            de <strong data-invoice-total="<?= $invoiceTotal ?>"><?= number_format($invoiceTotal) ?></strong>
+                            <?= $invoicePendingOnly ? 'prefacturas' : 'facturas' ?></span>
+                        <label>Por página
+                            <select name="per_page" form="invoiceListFilters" data-invoice-page-size aria-label="Facturas por página">
+                                <?php foreach ($invoicePageSizes as $size): ?>
+                                    <option value="<?= $size ?>"<?= $size === $invoicePerPage ? ' selected' : '' ?>><?= $size ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                    </div>
+                    <nav class="pagination-pages" aria-label="Paginación de facturas">
+                        <?php if ($invoicePage > 1): ?>
+                            <a class="button compact" href="?<?= e(http_build_query($invoiceFilters + ['page' => $invoicePage - 1])) ?>">Anterior</a>
+                        <?php else: ?>
+                            <button class="button compact" type="button" disabled>Anterior</button>
+                        <?php endif; ?>
+                        <span class="operation-badge invoice-pagination-current" aria-current="page"
+                              data-invoice-current-page="<?= $invoicePage ?>"><?= $invoicePage ?> / <?= $invoiceLastPage ?></span>
+                        <?php if ($invoicePage < $invoiceLastPage): ?>
+                            <a class="button compact" data-invoice-next href="?<?= e(http_build_query($invoiceFilters + ['page' => $invoicePage + 1])) ?>">Siguiente</a>
+                        <?php else: ?>
+                            <button class="button compact" type="button" disabled>Siguiente</button>
+                        <?php endif; ?>
+                    </nav>
+                </div>
             </section>
             <dialog id="invoicePdfPreview" class="invoice-pdf-dialog" aria-labelledby="invoicePdfPreviewTitle">
                 <header class="invoice-pdf-heading">
