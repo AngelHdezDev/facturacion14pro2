@@ -105,18 +105,34 @@ function provider_document_link(): App\ProviderDocumentLink
     );
 }
 
-/** @return array{path: string, url: string} */
+/** @return array{id: int, path: string, url: string} */
 function publish_provider_document(array $upload, int $walletId, int $operatorId): array
 {
     $storage = provider_document_storage();
     $path = $storage->store($upload, $walletId, $operatorId);
     try {
-        return ['path' => $path, 'url' => provider_document_link()->create($path)];
-    } catch (RuntimeException $exception) {
+        $url = provider_document_link()->create($path);
+        $pdo = db();
+        $columns = $pdo->query("SHOW COLUMNS FROM preingreso_provedores WHERE Field IN ('id_usuario', 'id_usario')")
+            ->fetchAll(PDO::FETCH_COLUMN);
+        $userColumn = match (true) {
+            in_array('id_usuario', $columns, true) => 'id_usuario',
+            in_array('id_usario', $columns, true) => 'id_usario',
+            default => throw new RuntimeException('La tabla preingreso_provedores no tiene una columna de usuario.'),
+        };
+        $insert = $pdo->prepare("INSERT INTO preingreso_provedores ({$userColumn}, id_cartera, ruta_relativa, procesado)
+            VALUES (:operator, :wallet, :path, 0)");
+        $insert->execute(['operator' => $operatorId, 'wallet' => $walletId, 'path' => $path]);
+        return ['id' => (int) $pdo->lastInsertId(), 'path' => $path, 'url' => $url];
+    } catch (Throwable $exception) {
         try {
             $storage->delete($path);
         } catch (Throwable $cleanupError) {
             error_log('Limpieza de documento de proveedor: ' . $cleanupError->getMessage());
+        }
+        if ($exception instanceof PDOException) {
+            error_log('Registro de preingreso de proveedor: ' . $exception->getMessage());
+            throw new RuntimeException('No fue posible registrar el documento en preingreso_provedores.', 0, $exception);
         }
         throw $exception;
     }

@@ -62,6 +62,7 @@ if ($providerUploadApi) {
         http_response_code(201);
         echo json_encode([
             'ok' => true,
+            'preingreso_id' => $published['id'],
             'path' => $published['path'],
             'url' => $published['url'],
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

@@ -20,9 +20,9 @@ El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/factur
 
 Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incluye el archivo en `provider_document` y el token del formulario en `csrf_token`, junto con la cookie de sesión del portal. Se admiten PDF, JPG y PNG de hasta 10 MB.
 
-La carga guarda el archivo en `storage/10.io/csftemp/` y responde con HTTP `201` y los campos `ok`, `path` y `url`. El formulario del portal muestra la misma URL al terminar.
+La carga guarda el archivo en `storage/10.io/csftemp/` y registra el usuario, la cartera, la ruta relativa y `procesado = 0` en `preingreso_provedores`. La API responde con HTTP `201` y los campos `ok`, `preingreso_id`, `path` y `url`. El formulario del portal muestra la misma URL al terminar.
 
-La URL firmada dura diez minutos. Se puede consultar con `HEAD` y abrir con `GET` sin sesión. El servidor elimina el archivo tras completar la descarga. Configura la dirección HTTPS pública en `APP_URL` o en `FACTURACION_PROVIDER_PUBLIC_URL` si se usa una dirección distinta para compartir archivos.
+La URL firmada dura diez minutos. Se puede consultar con `HEAD` y abrir con `GET` sin sesión. El servidor elimina el archivo tras completar la descarga y conserva el registro de preingreso. Configura la dirección HTTPS pública en `APP_URL` o en `FACTURACION_PROVIDER_PUBLIC_URL` si se usa una dirección distinta para compartir archivos.
 
 ### Acceso con token
 
