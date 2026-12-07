@@ -18,7 +18,8 @@ final class ProviderDocumentLink
 
     public function create(string $path): string
     {
-        $base = parse_url($this->baseUrl);
+        $baseUrl = rtrim(trim($this->baseUrl), '/');
+        $base = parse_url($baseUrl);
         if (($base['scheme'] ?? '') !== 'https' || empty($base['host'])
             || array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($base))) {
             throw new RuntimeException('El portal necesita una URL HTTPS pública para compartir el archivo.');
@@ -27,7 +28,8 @@ final class ProviderDocumentLink
             throw new RuntimeException('El portal no pudo firmar el enlace de descarga. Falta configurar APP_KEY.');
         }
         $expires = time() + self::VALID_MINUTES * 60;
-        return rtrim($this->baseUrl, '/') . '/index.php?' . http_build_query([
+        $entry = str_ends_with($baseUrl, '/index.php') ? $baseUrl : $baseUrl . '/index.php';
+        return $entry . '?' . http_build_query([
             'provider_document' => 'public-download',
             'path' => $path,
             'expires' => $expires,
@@ -35,10 +37,10 @@ final class ProviderDocumentLink
         ], '', '&', PHP_QUERY_RFC3986);
     }
 
-    public function isValid(string $path, mixed $expires, mixed $signature): bool
+    public function hasValidSignature(string $path, mixed $expires, mixed $signature): bool
     {
         $expiration = filter_var($expires, FILTER_VALIDATE_INT);
-        return $this->key !== '' && $expiration !== false && $expiration >= time()
+        return $this->key !== '' && $expiration !== false
             && is_string($signature) && hash_equals($this->sign($path, $expiration), $signature);
     }
 

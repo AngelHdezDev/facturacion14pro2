@@ -29,62 +29,53 @@ function handle_provider_document_api(string $operation, ProviderDocumentStorage
         }
     }
 
-    $method = $operation === 'delete' ? 'DELETE' : 'GET';
     $requestMethod = $_SERVER['REQUEST_METHOD'] ?? '';
+    $method = $operation === 'delete' ? 'DELETE' : 'GET';
+    $methods = $publicDownload ? ['GET', 'HEAD', 'DELETE'] : [$method];
     $checkHeaders = $publicDownload && $requestMethod === 'HEAD';
-    if ($requestMethod !== $method && !$checkHeaders) {
-        header('Allow: ' . ($publicDownload ? 'GET, HEAD' : $method));
-        send_provider_document_json(405, ['ok' => false, 'message' => 'Utiliza el método ' . $method . '.']);
+    if (!in_array($requestMethod, $methods, true)) {
+        $allowed = implode(', ', $methods);
+        header('Allow: ' . $allowed);
+        send_provider_document_json(405, ['ok' => false, 'message' => 'Métodos permitidos: ' . $allowed . '.']);
     }
     $path = $_GET['path'] ?? null;
     if (!is_string($path)) {
         send_provider_document_json(400, ['ok' => false, 'message' => 'Envía la ruta del documento en el parámetro path.']);
     }
-    if ($publicDownload && !$link->isValid($path, $_GET['expires'] ?? null, $_GET['signature'] ?? null)) {
-        send_provider_document_json(403, ['ok' => false, 'message' => 'El enlace del documento es inválido o venció.']);
+    if ($publicDownload) {
+        $expires = $_GET['expires'] ?? null;
+        if (!$link->hasValidSignature($path, $expires, $_GET['signature'] ?? null)) {
+            send_provider_document_json(403, ['ok' => false, 'message' => 'La firma del enlace del documento es inválida.']);
+        }
+        if ((int) $expires < time()) {
+            send_provider_document_json(410, ['ok' => false, 'message' => 'El enlace del documento venció.']);
+        }
     }
 
     try {
-        if ($operation === 'delete') {
-            if ($storage->delete($path)) {
+        if ($requestMethod === 'DELETE') {
+            $deleted = $storage->delete($path);
+            if ($publicDownload) {
+                http_response_code(204);
+                exit;
+            }
+            if ($deleted) {
                 send_provider_document_json(200, ['ok' => true, 'path' => $path]);
             }
         } else {
             $file = $storage->open($path);
             if ($file !== null) {
                 $stream = $file['stream'];
-                if ($publicDownload && !$checkHeaders && !flock($stream, LOCK_EX | LOCK_NB)) {
-                    fclose($stream);
-                    send_provider_document_json(409, ['ok' => false, 'message' => 'El documento ya se está descargando.']);
-                }
                 $size = fstat($stream)['size'] ?? null;
                 header('Content-Type: ' . $file['mime']);
                 header('Content-Disposition: attachment; filename="' . $file['name'] . '"');
                 if ($size !== null) {
                     header('Content-Length: ' . $size);
                 }
-                if ($checkHeaders) {
-                    fclose($stream);
-                    exit;
-                }
-                if ($publicDownload) {
-                    ignore_user_abort(true);
-                }
-                $written = fpassthru($stream);
-                if ($publicDownload) {
-                    if (ob_get_level() > 0) {
-                        @ob_flush();
-                    }
-                    flush();
+                if (!$checkHeaders) {
+                    fpassthru($stream);
                 }
                 fclose($stream);
-                if ($publicDownload && $written !== false && $written === $size && connection_status() === CONNECTION_NORMAL) {
-                    try {
-                        $storage->delete($path);
-                    } catch (RuntimeException $exception) {
-                        error_log('Limpieza tras descargar documento de proveedor: ' . $exception->getMessage());
-                    }
-                }
                 exit;
             }
         }

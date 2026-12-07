@@ -20,9 +20,13 @@ El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/factur
 
 Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incluye el archivo en `provider_document` y el token del formulario en `csrf_token`, junto con la cookie de sesión del portal. Se admiten PDF, JPG y PNG de hasta 10 MB.
 
-La carga guarda el archivo en `storage/10.io/csftemp/` y registra el usuario, la cartera, la ruta relativa y `procesado = 0` en `preingreso_provedores`. La API responde con HTTP `201` y los campos `ok`, `preingreso_id`, `path` y `url`. El formulario del portal muestra la misma URL al terminar.
+La carga guarda el archivo en `storage/10.io/csftemp/` y registra el usuario, la cartera, la ruta relativa y `procesado = 0` en `preingreso_provedores`. Después envía un POST multipart a `https://n8n.srv924237.hstgr.cloud/webhook/analizar-documento` con la URL firmada en `url` y la cartera de la sesión en `id_cliente`.
 
-La URL firmada dura diez minutos. Se puede consultar con `HEAD` y abrir con `GET` sin sesión. El servidor elimina el archivo tras completar la descarga y conserva el registro de preingreso. Configura la dirección HTTPS pública en `APP_URL` o en `FACTURACION_PROVIDER_PUBLIC_URL` si se usa una dirección distinta para compartir archivos.
+La API responde con HTTP `201` y los campos `ok`, `preingreso_id`, `path`, `url` y `n8n_notificado`. Si n8n no confirma la recepción, `n8n_notificado` es `false` y el preingreso se conserva. El formulario del portal también muestra el resultado del envío.
+
+La URL firmada dura diez minutos y admite varios `HEAD` y `GET` sin sesión. En el último paso del flujo, n8n puede enviar `DELETE` a la misma URL para eliminar el archivo. Responde con HTTP `204`, incluso si el archivo ya se eliminó. El registro de preingreso se conserva. Si venció el enlace, usa el borrado con token descrito abajo.
+
+Configura la dirección HTTPS pública en `FACTURACION_PROVIDER_PUBLIC_URL` si se usa una dirección distinta de `APP_URL`. Cuando `APP_URL` apunta al portal general `sistema14.com`, se usa `https://dev.facturacion14pro.com.10h.io/` para los documentos. Incluye el subdirectorio del portal, si lo hay. La dirección puede terminar con `/index.php`.
 
 ### Acceso con token
 

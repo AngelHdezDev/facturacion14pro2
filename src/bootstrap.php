@@ -99,13 +99,22 @@ function provider_document_storage(): App\ProviderDocumentStorage
 
 function provider_document_link(): App\ProviderDocumentLink
 {
+    $publicUrl = trim(env_value('FACTURACION_PROVIDER_PUBLIC_URL', ''));
+    if ($publicUrl === '') {
+        $appUrl = trim(env_value('APP_URL', ''));
+        $appHost = strtolower((string) parse_url($appUrl, PHP_URL_HOST));
+        // El portal general de Sistema 14 no sirve la ruta pública de este proyecto.
+        $publicUrl = in_array($appHost, ['sistema14.com', 'www.sistema14.com'], true)
+            ? 'https://dev.facturacion14pro.com.10h.io/'
+            : $appUrl;
+    }
     return new App\ProviderDocumentLink(
-        env_value('FACTURACION_PROVIDER_PUBLIC_URL', env_value('APP_URL', '')),
+        $publicUrl,
         env_value('APP_KEY', ''),
     );
 }
 
-/** @return array{id: int, path: string, url: string} */
+/** @return array{id: int, path: string, url: string, webhook_notified: bool} */
 function publish_provider_document(array $upload, int $walletId, int $operatorId): array
 {
     $storage = provider_document_storage();
@@ -123,7 +132,7 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
         $insert = $pdo->prepare("INSERT INTO preingreso_provedores ({$userColumn}, id_cartera, ruta_relativa, procesado)
             VALUES (:operator, :wallet, :path, 0)");
         $insert->execute(['operator' => $operatorId, 'wallet' => $walletId, 'path' => $path]);
-        return ['id' => (int) $pdo->lastInsertId(), 'path' => $path, 'url' => $url];
+        $id = (int) $pdo->lastInsertId();
     } catch (Throwable $exception) {
         try {
             $storage->delete($path);
@@ -136,6 +145,15 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
         }
         throw $exception;
     }
+
+    $notified = false;
+    try {
+        (new App\ProviderDocumentWebhook())->notify($url, $walletId);
+        $notified = true;
+    } catch (Throwable $exception) {
+        error_log('Webhook de documento de proveedor #' . $id . ': ' . $exception->getMessage());
+    }
+    return ['id' => $id, 'path' => $path, 'url' => $url, 'webhook_notified' => $notified];
 }
 
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));
