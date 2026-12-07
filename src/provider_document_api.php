@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\ProviderDocumentStorage;
+use App\ProviderDocumentLink;
 
 function send_provider_document_json(int $status, array $body): never
 {
@@ -12,20 +13,22 @@ function send_provider_document_json(int $status, array $body): never
     exit;
 }
 
-function handle_provider_document_api(string $operation, ProviderDocumentStorage $storage): never
+function handle_provider_document_api(string $operation, ProviderDocumentStorage $storage, ProviderDocumentLink $link): never
 {
     header('Cache-Control: private, no-store');
-    $token = env_value('FACTURACION_PROVIDER_API_TOKEN', '');
-    if (strlen($token) < 32) {
-        send_provider_document_json(503, ['ok' => false, 'message' => 'La API de documentos aún no está configurada.']);
-    }
-    $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-    if (!preg_match('/^Bearer ([^\s]+)$/iD', $authorization, $matches) || !hash_equals($token, $matches[1])) {
-        header('WWW-Authenticate: Bearer');
-        send_provider_document_json(401, ['ok' => false, 'message' => 'Token de acceso inválido o ausente.']);
+    if ($operation !== 'analyze-file') {
+        $token = env_value('FACTURACION_PROVIDER_API_TOKEN', '');
+        if (strlen($token) < 32) {
+            send_provider_document_json(503, ['ok' => false, 'message' => 'La API de documentos aún no está configurada.']);
+        }
+        $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+        if (!preg_match('/^Bearer ([^\s]+)$/iD', $authorization, $matches) || !hash_equals($token, $matches[1])) {
+            header('WWW-Authenticate: Bearer');
+            send_provider_document_json(401, ['ok' => false, 'message' => 'Token de acceso inválido o ausente.']);
+        }
     }
 
-    $method = $operation === 'download' ? 'GET' : 'DELETE';
+    $method = $operation === 'delete' ? 'DELETE' : 'GET';
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== $method) {
         header('Allow: ' . $method);
         send_provider_document_json(405, ['ok' => false, 'message' => 'Utiliza el método ' . $method . '.']);
@@ -33,6 +36,9 @@ function handle_provider_document_api(string $operation, ProviderDocumentStorage
     $path = $_GET['path'] ?? null;
     if (!is_string($path)) {
         send_provider_document_json(400, ['ok' => false, 'message' => 'Envía la ruta del documento en el parámetro path.']);
+    }
+    if ($operation === 'analyze-file' && !$link->isValid($path, $_GET['expires'] ?? null, $_GET['signature'] ?? null)) {
+        send_provider_document_json(403, ['ok' => false, 'message' => 'El enlace del documento es inválido o venció.']);
     }
 
     try {

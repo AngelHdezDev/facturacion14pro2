@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 $providerOperation = $_GET['provider_document'] ?? '';
 $providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
-$providerAutomationApi = in_array($providerOperation, ['download', 'delete'], true);
+$providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'analyze-file'], true);
 $jsonRequest = $providerUploadApi || $providerAutomationApi || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
     ini_set('display_errors', '0');
@@ -17,7 +17,7 @@ try {
     if ($providerAutomationApi) {
         require_once __DIR__ . '/src/provider_document_api.php';
         session_write_close();
-        handle_provider_document_api($providerOperation, provider_document_storage());
+        handle_provider_document_api($providerOperation, provider_document_storage(), provider_document_link());
     }
     handle_authentication($jsonRequest);
 } catch (Throwable $exception) {
@@ -64,6 +64,8 @@ if ($providerUploadApi) {
             'ok' => true,
             'path' => $intake['path'],
             'preingreso_id' => $intake['id'],
+            'procesado' => $intake['receiver_id'] !== null,
+            'clave_corta_id' => $intake['receiver_id'],
         ], JSON_UNESCAPED_SLASHES);
     } catch (UnexpectedValueException $exception) {
         http_response_code(422);
@@ -462,11 +464,15 @@ try {
                 throw new RuntimeException('Acción de proveedor no permitida.');
             }
             $upload = $_FILES['provider_document'] ?? [];
-            provider_intake_service()->register($upload, $clientPortal->walletId, current_operator_id());
+            $intake = provider_intake_service()->register($upload, $clientPortal->walletId, current_operator_id());
+            if ($intake['receiver_id'] === null) {
+                flash('warning', 'El archivo quedó guardado. La clave corta sigue pendiente porque el análisis no se pudo completar.', 'provider-upload');
+                redirect('?invoice=list');
+            }
             $originalName = basename(str_replace('\\', '/', (string) ($upload['name'] ?? '')));
             $message = $originalName === ''
-                ? 'El archivo quedó guardado en csftemp.'
-                : 'Archivo guardado «' . mb_strimwidth($originalName, 0, 150, '…', 'UTF-8') . '».';
+                ? 'La clave corta está disponible en tu cartera.'
+                : 'La clave corta de «' . mb_strimwidth($originalName, 0, 150, '…', 'UTF-8') . '» está disponible en tu cartera.';
             flash('success', $message, 'provider-upload');
             redirect('?invoice=list');
         }
@@ -783,11 +789,18 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <?php endif; ?>
 
     <?php if (($flash['context'] ?? null) === 'provider-upload'): ?>
-        <?php $providerUploadSucceeded = $flash['type'] === 'success'; ?>
+        <?php
+        $providerUploadSucceeded = $flash['type'] === 'success';
+        $providerNoticeTitle = match ($flash['type']) {
+            'success' => 'Documento de proveedor procesado',
+            'warning' => 'Documento guardado con análisis pendiente',
+            default => 'No se pudo subir el documento',
+        };
+        ?>
         <div class="provider-upload-notice <?= $providerUploadSucceeded ? 'is-success' : 'is-error' ?>">
             <span class="toast-icon" aria-hidden="true"><?= $providerUploadSucceeded ? '✓' : '!' ?></span>
             <div role="<?= $providerUploadSucceeded ? 'status' : 'alert' ?>">
-                <strong><?= $providerUploadSucceeded ? 'Documento de proveedor guardado' : 'No se pudo subir el documento' ?></strong>
+                <strong><?= e($providerNoticeTitle) ?></strong>
                 <p><?= e($flash['message']) ?></p>
             </div>
             <button type="button" class="provider-notice-close" data-provider-notice-close aria-label="Cerrar aviso">×</button>

@@ -97,9 +97,17 @@ function provider_document_storage(): App\ProviderDocumentStorage
     return new App\ProviderDocumentStorage(APP_ROOT . '/' . App\ProviderDocumentStorage::RELATIVE_ROOT);
 }
 
+function provider_document_link(): App\ProviderDocumentLink
+{
+    return new App\ProviderDocumentLink(
+        env_value('FACTURACION_PROVIDER_PUBLIC_URL', env_value('APP_URL', '')),
+        env_value('APP_KEY', ''),
+    );
+}
+
 function provider_intake_service(): App\ProviderIntakeService
 {
-    return new App\ProviderIntakeService(db(), provider_document_storage());
+    return new App\ProviderIntakeService(db(), provider_document_storage(), provider_document_link(), new App\ProviderDocumentAnalyzer());
 }
 
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));
