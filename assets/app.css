@@ -4554,6 +4554,16 @@ tbody tr:hover {
     background: var(--color-danger-bg);
 }
 
+.provider-upload-notice.is-warning {
+    border-inline-start-color: var(--color-warning);
+    background: var(--color-warning-bg);
+}
+
+.provider-upload-notice.is-warning .toast-icon {
+    background: var(--color-surface);
+    color: var(--color-warning);
+}
+
 .provider-upload-notice.is-success .toast-icon {
     background: var(--color-surface);
     color: var(--color-success);

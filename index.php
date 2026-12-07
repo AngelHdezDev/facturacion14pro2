@@ -66,6 +66,7 @@ if ($providerUploadApi) {
             'path' => $published['path'],
             'url' => $published['url'],
             'n8n_notificado' => $published['webhook_notified'],
+            'clave_corta_id' => $published['receiver_id'],
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     } catch (UnexpectedValueException $exception) {
         http_response_code(422);
@@ -464,12 +465,13 @@ try {
                 throw new RuntimeException('Acción de proveedor no permitida.');
             }
             $published = publish_provider_document($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
-            $notified = $published['webhook_notified'];
-            $message = $notified
-                ? 'n8n aceptó la solicitud. El enlace permite repetir la descarga durante '
-                    . App\ProviderDocumentLink::VALID_MINUTES . ' minutos o hasta que se elimine el archivo.'
-                : 'No se pudo confirmar el envío a n8n. El preingreso #' . $published['id'] . ' quedó registrado.';
-            flash($notified ? 'success' : 'warning', $message, 'provider-upload');
+            $registered = $published['receiver_id'] !== null;
+            $message = match (true) {
+                $registered => 'La clave corta del proveedor ya está disponible en tu cartera.',
+                $published['webhook_notified'] => 'El documento fue recibido. El registro de la clave corta sigue pendiente de confirmar.',
+                default => 'No se pudo confirmar el envío del documento. El preingreso #' . $published['id'] . ' quedó registrado.',
+            };
+            flash($registered ? 'success' : 'warning', $message, 'provider-upload');
             $_SESSION['flash']['document_url'] = $published['url'];
             redirect('?invoice=list');
         }
@@ -789,12 +791,12 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         <?php
         $providerUploadSucceeded = $flash['type'] === 'success';
         $providerNoticeTitle = match ($flash['type']) {
-            'success' => 'Documento enviado a n8n',
-            'warning' => 'Documento guardado con envío pendiente de confirmar',
+            'success' => 'Proveedor registrado correctamente',
+            'warning' => 'Registro de proveedor pendiente',
             default => 'No se pudo subir el documento',
         };
         ?>
-        <div class="provider-upload-notice <?= $providerUploadSucceeded ? 'is-success' : 'is-error' ?>">
+        <div class="provider-upload-notice is-<?= e($flash['type']) ?>">
             <span class="toast-icon" aria-hidden="true"><?= $providerUploadSucceeded ? '✓' : '!' ?></span>
             <div role="<?= $providerUploadSucceeded ? 'status' : 'alert' ?>">
                 <strong><?= e($providerNoticeTitle) ?></strong>
