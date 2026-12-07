@@ -147,7 +147,6 @@
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null]);
             $invoiceHasSearchFilters = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '';
             ?>
-            <section class="report-intro"><p>Facturas guardadas en la tabla original, con emisor, receptor, relación de pago y estado fiscal.</p></section>
             <section class="panel">
                 <div class="panel-heading list-tools">
                     <div>

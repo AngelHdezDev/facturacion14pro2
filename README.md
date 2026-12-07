@@ -22,7 +22,7 @@ Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incl
 
 La carga guarda el archivo en `storage/10.io/csftemp/` y registra el usuario, la cartera, la ruta relativa y `procesado = 0` en `preingreso_provedores`. Después envía un POST multipart a `https://n8n.srv924237.hstgr.cloud/webhook/analizar-documento` con la URL firmada en `url` y la cartera de la sesión en `id_cliente`.
 
-La API responde con HTTP `201` y los campos `ok`, `preingreso_id`, `path`, `url`, `n8n_notificado` y `clave_corta_id`. El aviso «Proveedor registrado correctamente» aparece cuando la respuesta de n8n devuelve `id`, `clave_corta` y `rfc` y los tres coinciden con el registro de `claves_cortas` de esa cartera. Mientras el portal solo tenga confirmación de recepción, `clave_corta_id` es `null` y el aviso indica que el registro está pendiente.
+La API responde con HTTP `201` y los campos `ok`, `preingreso_id`, `path`, `url`, `n8n_notificado` y `clave_corta_id`. El webhook debe devolver los datos del proveedor en su respuesta HTTP, como objeto o como lista de un elemento. Facturación 14 registra la respuesta en `claves_cortas` bajo la cartera de la sesión y marca el preingreso como procesado. Si ya existe la misma clave corta con el mismo RFC en esa cartera, reutiliza su registro. El aviso de éxito aparece después de guardar. Si n8n solo confirma la recepción, `clave_corta_id` es `null` y el preingreso queda pendiente.
 
 La URL firmada dura diez minutos y admite varios `HEAD` y `GET` sin sesión. En el último paso del flujo, n8n puede enviar `DELETE` a la misma URL para eliminar el archivo. Responde con HTTP `204`, incluso si el archivo ya se eliminó. El registro de preingreso se conserva. Si venció el enlace, usa el borrado con token descrito abajo.
 

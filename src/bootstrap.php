@@ -151,31 +151,12 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
     try {
         $response = (new App\ProviderDocumentWebhook())->notify($url, $walletId);
         $notified = true;
-        $receiverId = confirm_provider_receiver($pdo, $response, $walletId);
+        $receiverId = (new App\ProviderReceiverRegistration($pdo))->save($response, $id, $walletId, $operatorId);
     } catch (Throwable $exception) {
-        $step = $notified ? 'Confirmación de clave corta' : 'Webhook de documento de proveedor';
+        $step = $notified ? 'Registro de clave corta' : 'Webhook de documento de proveedor';
         error_log($step . ' #' . $id . ': ' . $exception->getMessage());
     }
     return ['id' => $id, 'path' => $path, 'url' => $url, 'webhook_notified' => $notified, 'receiver_id' => $receiverId];
-}
-
-function confirm_provider_receiver(PDO $pdo, array $response, int $walletId): ?int
-{
-    $id = $response['id'] ?? null;
-    $code = $response['clave_corta'] ?? null;
-    $rfc = $response['rfc'] ?? null;
-    if ((!is_int($id) && !is_string($id)) || !is_string($code) || trim($code) === ''
-        || !is_string($rfc) || trim($rfc) === '') {
-        return null;
-    }
-    $receiverId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    if ($receiverId === false) {
-        return null;
-    }
-    $query = $pdo->prepare('SELECT id FROM claves_cortas
-        WHERE id = :id AND id_cliente = :wallet AND clave_corta = :code AND rfc = :rfc');
-    $query->execute(['id' => $receiverId, 'wallet' => $walletId, 'code' => trim($code), 'rfc' => trim($rfc)]);
-    return $query->fetchColumn() === false ? null : $receiverId;
 }
 
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));
