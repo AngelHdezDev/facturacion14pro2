@@ -150,6 +150,9 @@ if ($companyModule && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($companyId > 0) {
             $clientPortal->assertCompany($companyId);
+            if (!in_array($companyId, invoice_repository()->companyIdsWithVisibleInvoices(), true)) {
+                throw new RuntimeException('Esta empresa no tiene facturas visibles en tu cartera.');
+            }
         }
         $_SESSION['portal_company_id'] = $companyId;
         auth_remember_company(current_operator_id(), $companyId);
@@ -814,6 +817,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <?php endif; ?>
 
     <?php if ($companyModule): ?>
+        <?php $invoiceCompanyIds = invoice_repository()->companyIdsWithVisibleInvoices(); ?>
         <?php require APP_ROOT . '/views/seleccionar-empresa.php'; ?>
     <?php elseif ($securityModule): ?>
         <?php require APP_ROOT . '/views/passkeys.php'; ?>

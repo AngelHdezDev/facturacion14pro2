@@ -26,10 +26,12 @@ final class InvoiceRepository
         string $dateFrom,
         string $dateTo,
         bool $pendingStampOnly,
-        bool $automaticOnly
+        bool $automaticOnly,
+        bool $allAuthorizedCompanies = false,
     ): array {
         $where = 'WHERE COALESCE(f.desactivado, 0) = 0';
-        $where .= $this->portal?->scope('f.nombre', 'f.razon') ?? '';
+        $portal = $allAuthorizedCompanies ? $this->portal?->forAllAuthorizedCompanies() : $this->portal;
+        $where .= $portal?->scope('f.nombre', 'f.razon') ?? '';
         if ($pendingStampOnly) {
             $where .= " AND TRIM(COALESCE(f.sello_sat, '')) = ''
                 AND TRIM(COALESCE(f.uuid, '')) = '' AND COALESCE(f.cancelado, 0) = 0
@@ -65,6 +67,14 @@ final class InvoiceRepository
             $params['date_to'] = (new \DateTimeImmutable($dateTo))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         }
         return [$where, $params];
+    }
+
+    /** @return list<int> */
+    public function companyIdsWithVisibleInvoices(): array
+    {
+        [$where] = $this->listConditions('', '', '', false, false, allAuthorizedCompanies: true);
+        $query = $this->pdo->query('SELECT DISTINCT f.razon FROM facturas f ' . self::catalogJoins() . ' ' . $where);
+        return array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
     }
 
     public function countPendingStamp(string $search, string $dateFrom, string $dateTo, bool $automaticOnly = false): int
@@ -129,12 +139,6 @@ final class InvoiceRepository
         bool $automaticOnly = false
     ): array
     {
-        if (!$pendingStampOnly && !$automaticOnly && $search === '' && $dateFrom === '' && $dateTo === '') {
-            $today = new \DateTimeImmutable('today');
-            $dateFrom = $today->modify('-9 days')->format('Y-m-d');
-            $dateTo = $today->format('Y-m-d');
-        }
-
         return $this->page($search, 1, 10000, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly)['rows'];
     }
 
