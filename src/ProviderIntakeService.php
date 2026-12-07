@@ -19,7 +19,7 @@ final class ProviderIntakeService
     ) {
     }
 
-    /** @return array{id: int, path: string, receiver_id: ?int} */
+    /** @return array{id: int, path: string, receiver_id: ?int, analysis_error: ?string} */
     public function register(array $upload, int $walletId, int $operatorId): array
     {
         $path = $this->storage->store($upload, $walletId, $operatorId);
@@ -50,35 +50,54 @@ final class ProviderIntakeService
 
         $intakeId = (int) $this->pdo->lastInsertId();
         $receiverId = null;
+        $analysisError = null;
         try {
             $result = $this->analyzer->analyze($this->link->create($path), $walletId);
             $receiverId = $this->saveReceiver($result, $intakeId, $walletId, $operatorId);
+        } catch (ProviderAnalysisException $exception) {
+            $analysisError = $exception->getMessage();
+            error_log('Análisis de proveedor #' . $intakeId . ': ' . $analysisError);
+        } catch (PDOException $exception) {
+            $analysisError = 'Se recibieron los datos de n8n, pero la base de datos no pudo guardar la clave corta.';
+            $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
+            $databaseCode = (int) ($exception->errorInfo[1] ?? 0);
+            error_log("Análisis de proveedor #{$intakeId}: Error al guardar la clave corta (SQLSTATE {$sqlState}, error {$databaseCode}).");
         } catch (Throwable $exception) {
-            error_log('Análisis de proveedor #' . $intakeId . ': ' . $exception->getMessage());
+            $analysisError = 'El servidor no pudo completar el análisis. Consulta el registro con el número de preingreso.';
+            error_log('Análisis de proveedor #' . $intakeId . ': ' . $exception::class . ' en '
+                . basename($exception->getFile()) . ':' . $exception->getLine());
         }
-        return ['id' => $intakeId, 'path' => $path, 'receiver_id' => $receiverId];
+        return ['id' => $intakeId, 'path' => $path, 'receiver_id' => $receiverId, 'analysis_error' => $analysisError];
     }
 
     private function saveReceiver(array $result, int $intakeId, int $walletId, int $operatorId): int
     {
-        if (array_is_list($result) && count($result) === 1 && is_array($result[0])) {
-            $result = $result[0];
-        }
+        $result = self::receiverFields($result);
         $code = self::text($result, 'clave_corta', 24) ?? '';
         $name = self::text($result, 'razon_social', 200) ?? '';
-        $rfc = mb_strtoupper(self::text($result, 'rfc', 100) ?? '', 'UTF-8');
+        $rfc = self::normalizeRfc(self::text($result, 'rfc', 100) ?? '');
+        $missing = array_keys(array_filter(['clave_corta' => $code, 'razon_social' => $name, 'rfc' => $rfc],
+            static fn (string $value): bool => $value === ''));
+        if ($missing !== []) {
+            throw new ProviderAnalysisException('La respuesta de n8n no incluye estos campos: ' . implode(', ', $missing) . '.');
+        }
         $postalCode = self::text($result, 'cp', 6);
+        if (is_int($result['cp'] ?? null) && $result['cp'] >= 1000 && $result['cp'] < 10000) {
+            $postalCode = str_pad((string) $result['cp'], 5, '0', STR_PAD_LEFT);
+        }
         $regime = self::unsignedInteger($result, 'regimen_fiscal');
-        if ($code === '' || $name === '' || !preg_match('/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/uD', $rfc)
-            || ($postalCode !== null && !preg_match('/^\d{5}$/D', $postalCode))) {
-            throw new RuntimeException('El análisis no devolvió una clave corta, razón social y RFC válidos o el código postal es inválido.');
+        if (!preg_match('/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/uD', $rfc)) {
+            throw new ProviderAnalysisException('n8n devolvió un RFC con formato inválido.');
+        }
+        if ($postalCode !== null && !preg_match('/^\d{5}$/D', $postalCode)) {
+            throw new ProviderAnalysisException('n8n devolvió un código postal que no tiene cinco dígitos.');
         }
         $this->pdo->beginTransaction();
         try {
             $wallet = $this->pdo->prepare('SELECT id FROM clientes WHERE id = :wallet FOR UPDATE');
             $wallet->execute(['wallet' => $walletId]);
             if ($wallet->fetchColumn() === false) {
-                throw new RuntimeException('La cartera del documento ya no está disponible.');
+                throw new ProviderAnalysisException('La cartera del documento ya no está disponible.');
             }
             $wallet->closeCursor();
 
@@ -87,8 +106,8 @@ final class ProviderIntakeService
             $existing->execute(['wallet' => $walletId, 'code' => $code]);
             $receiver = $existing->fetch(PDO::FETCH_ASSOC);
             if ($receiver !== false) {
-                if (mb_strtoupper(trim($receiver['rfc']), 'UTF-8') !== $rfc) {
-                    throw new RuntimeException('La clave corta devuelta ya pertenece a otro RFC de la cartera.');
+                if (self::normalizeRfc($receiver['rfc']) !== $rfc) {
+                    throw new ProviderAnalysisException('La clave corta devuelta ya pertenece a otro RFC de la cartera.');
                 }
                 $receiverId = (int) $receiver['id'];
             } else {
@@ -110,7 +129,7 @@ final class ProviderIntakeService
             $mark = $this->pdo->prepare('UPDATE preingreso_provedores SET procesado = 1 WHERE id = :id AND id_cartera = :wallet');
             $mark->execute(['id' => $intakeId, 'wallet' => $walletId]);
             if ($mark->rowCount() !== 1) {
-                throw new RuntimeException('No se pudo marcar el preingreso como procesado.');
+                throw new ProviderAnalysisException('No se pudo marcar el preingreso como procesado.');
             }
             $this->pdo->commit();
             return $receiverId;
@@ -122,18 +141,45 @@ final class ProviderIntakeService
         }
     }
 
+    private static function receiverFields(array $result): array
+    {
+        for ($depth = 0; $depth < 4; $depth++) {
+            if (array_intersect(['clave_corta', 'razon_social', 'rfc', 'cp'], array_keys($result))) {
+                break;
+            }
+            $nested = array_is_list($result) && count($result) === 1
+                ? $result[0]
+                : ($result['json'] ?? $result['data'] ?? $result['output'] ?? null);
+            if (is_string($nested)) {
+                $nested = json_decode($nested, true);
+            }
+            if (!is_array($nested)) {
+                break;
+            }
+            $result = $nested;
+        }
+        return $result;
+    }
+
     private static function text(array $result, string $field, ?int $limit = null): ?string
     {
         $value = $result[$field] ?? null;
-        if ($value === null || $value === '') {
+        if ($value === null) {
             return null;
         }
-        if ((!is_string($value) && !is_int($value))
-            || ($limit !== null && mb_strlen(trim((string) $value), 'UTF-8') > $limit)) {
-            throw new RuntimeException('El análisis devolvió un valor inválido para ' . $field . '.');
+        if (!is_string($value) && !is_int($value)) {
+            throw new ProviderAnalysisException('El análisis devolvió un valor inválido para ' . $field . '.');
         }
-        $text = trim((string) $value);
+        $text = preg_replace('/^[\s\p{Z}\x{FEFF}]+|[\s\p{Z}\x{FEFF}]+$/u', '', (string) $value);
+        if ($text === null || ($limit !== null && mb_strlen($text, 'UTF-8') > $limit)) {
+            throw new ProviderAnalysisException('El análisis devolvió un valor inválido para ' . $field . '.');
+        }
         return $text === '' ? null : $text;
+    }
+
+    private static function normalizeRfc(string $rfc): string
+    {
+        return preg_replace('/[\s\p{Z}\p{Pd}\x{FEFF}]+/u', '', mb_strtoupper($rfc, 'UTF-8')) ?? '';
     }
 
     private static function unsignedInteger(array $result, string $field): ?int
@@ -144,7 +190,7 @@ final class ProviderIntakeService
         }
         $integer = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
         if ($integer === false) {
-            throw new RuntimeException('El análisis devolvió un entero inválido para ' . $field . '.');
+            throw new ProviderAnalysisException('El análisis devolvió un entero inválido para ' . $field . '.');
         }
         return $integer;
     }

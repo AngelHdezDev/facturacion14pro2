@@ -26,7 +26,7 @@ Al guardar, el portal llama por HTTPS a `POST /webhook/analizar-documento` en `n
 
 El webhook debe responder con un objeto JSON (o una lista con un objeto) con los nombres de las columnas de `claves_cortas`. Se requieren `clave_corta`, `razon_social` y `rfc`. El servidor asigna `id_cliente` y `usuario_crea` desde la sesión. Solo marca `procesado = 1` al registrar o confirmar la clave corta en esa cartera. Una clave existente con el mismo RFC se reutiliza.
 
-La API responde con HTTP `201` y JSON con `ok: true`, `preingreso_id`, `path`, `procesado` y `clave_corta_id`. Si el archivo se guardó y el análisis falló, `procesado` es `false` y `clave_corta_id` es `null`. Los errores de carga devuelven `ok: false` y `message`.
+La API responde con HTTP `201` y JSON con `ok: true`, `preingreso_id`, `path`, `procesado` y `clave_corta_id`. Si el archivo se guardó y el análisis falló, `procesado` es `false`, `clave_corta_id` es `null` y `analisis_error` describe el problema. El log de PHP registra la referencia como «Análisis de proveedor #». Los errores de carga devuelven `ok: false` y `message`.
 
 ### Descargar y eliminar desde n8n
 

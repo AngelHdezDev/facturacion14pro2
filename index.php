@@ -66,7 +66,8 @@ if ($providerUploadApi) {
             'preingreso_id' => $intake['id'],
             'procesado' => $intake['receiver_id'] !== null,
             'clave_corta_id' => $intake['receiver_id'],
-        ], JSON_UNESCAPED_SLASHES);
+            'analisis_error' => $intake['analysis_error'],
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     } catch (UnexpectedValueException $exception) {
         http_response_code(422);
         echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE);
@@ -466,7 +467,7 @@ try {
             $upload = $_FILES['provider_document'] ?? [];
             $intake = provider_intake_service()->register($upload, $clientPortal->walletId, current_operator_id());
             if ($intake['receiver_id'] === null) {
-                flash('warning', 'El archivo quedó guardado. La clave corta sigue pendiente porque el análisis no se pudo completar.', 'provider-upload');
+                flash('warning', 'Preingreso #' . $intake['id'] . '. ' . $intake['analysis_error'], 'provider-upload');
                 redirect('?invoice=list');
             }
             $originalName = basename(str_replace('\\', '/', (string) ($upload['name'] ?? '')));

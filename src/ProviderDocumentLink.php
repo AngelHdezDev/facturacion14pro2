@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App;
 
-use RuntimeException;
-
 final class ProviderDocumentLink
 {
     public function __construct(
@@ -19,10 +17,10 @@ final class ProviderDocumentLink
         $base = parse_url($this->baseUrl);
         if (($base['scheme'] ?? '') !== 'https' || empty($base['host'])
             || array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($base))) {
-            throw new RuntimeException('Configura APP_URL o FACTURACION_PROVIDER_PUBLIC_URL con la dirección HTTPS pública del portal.');
+            throw new ProviderAnalysisException('El portal no tiene configurada una URL HTTPS pública para entregar el archivo a n8n.');
         }
         if ($this->key === '') {
-            throw new RuntimeException('El portal requiere APP_KEY para firmar enlaces de documentos.');
+            throw new ProviderAnalysisException('El portal no pudo firmar el enlace de descarga. Falta configurar APP_KEY.');
         }
         $expires = time() + 600;
         return rtrim($this->baseUrl, '/') . '/index.php?' . http_build_query([
