@@ -1320,34 +1320,6 @@ textarea:focus {
     width: 200px;
 }
 
-.invoice-table .invoice-status-heading {
-    width: 116px;
-}
-
-.invoice-status-badge {
-    display: inline-block;
-    padding: 3px 8px;
-    border-radius: var(--radius-control);
-    background: var(--color-surface);
-    font-size: 12px;
-    font-weight: 700;
-}
-
-.invoice-status-badge.is-success {
-    background: var(--color-success-bg);
-    color: var(--color-success);
-}
-
-.invoice-status-badge.is-danger {
-    background: var(--color-danger-bg);
-    color: var(--color-danger-dark);
-}
-
-.invoice-status-badge.is-warning {
-    background: var(--color-warning-bg);
-    color: var(--color-warning);
-}
-
 .invoice-pdf-dialog {
     width: min(1040px, calc(100% - 32px));
     max-width: none;

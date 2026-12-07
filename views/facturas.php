@@ -181,23 +181,18 @@
                 <?php endif; ?>
                 <div class="table-wrap"><table class="movement-table invoice-table" data-invoice-status-token="<?= e(csrf_token()) ?>"><thead><tr>
                     <?php if ($invoicePendingOnly): ?><th><input type="checkbox" id="prefacturaSelectAll" aria-label="Seleccionar todas las prefacturas de esta página" disabled></th><?php endif; ?>
-                    <th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th><th class="invoice-status-heading">Estado</th>
+                    <th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th>
                     <th<?= $invoicePendingOnly ? '' : ' class="invoice-issued-actions-heading"' ?>>Acciones</th>
                 </tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?>
                 <?php
                 $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== '';
                 $invoiceIsPending = App\InvoiceRepository::isPendingDocument($row);
-                $invoiceStatus = App\InvoiceRepository::displayStatus($row);
-                $invoiceStatusTone = match ($invoiceStatus) {
-                    'Cancelado', 'Error' => 'danger',
-                    'Timbrado' => 'neutral',
-                    default => 'warning',
-                };
                 $invoiceFolio = trim((string) ($row['serie'] . $row['folio'])) ?: ('#' . $row['id']);
                 $canDeactivate = $invoiceIsPending && empty($row['has_signed_xml']);
                 $invoiceActionUrl = $invoicePendingOnly ? '?invoice=list&pending=1' : '?invoice=list';
                 ?>
-                <tr data-invoice-row<?= $invoicePendingOnly && $invoiceIsPending ? ' data-record-row' : '' ?>>
+                <tr data-invoice-row<?= $invoicePendingOnly && $invoiceIsPending ? ' data-record-row' : '' ?>
+                    <?php if ($invoiceStamped): ?> data-invoice-sat-id="<?= e($row['id']) ?>"<?php endif; ?>>
                     <?php if ($invoicePendingOnly): ?>
                         <td><?php if ($canDeactivate): ?>
                             <input type="checkbox" name="invoice_ids[]" value="<?= e($row['id']) ?>" form="prefacturaSelectionForm" aria-label="Seleccionar prefactura #<?= e($row['id']) ?>">
@@ -209,8 +204,6 @@
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?><?= $row['id_pago'] ? ' · Pago #' . e($row['id_pago']) : '' ?></span></td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="movement-cell-main" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
-                    <td><span class="invoice-status-badge is-<?= e($invoiceStatusTone) ?>"
-                        <?php if ($invoiceStatus === 'Timbrado'): ?> data-invoice-sat-id="<?= e($row['id']) ?>" title="Estado registrado en Sistema 14"<?php endif; ?>><?= e($invoiceStatus) ?></span></td>
                     <td>
                         <?php if ($invoiceStamped): ?>
                             <div class="invoice-issued-actions">
@@ -257,7 +250,7 @@
                         <?php endif; ?>
                     </td>
                 </tr><?php endforeach; ?>
-                        <tr data-invoice-empty<?= $invoiceResult['rows'] === [] ? '' : ' hidden' ?>><td colspan="<?= $invoicePendingOnly ? 9 : 8 ?>" class="empty"><?= $invoiceHasSearchFilters
+                        <tr data-invoice-empty<?= $invoiceResult['rows'] === [] ? '' : ' hidden' ?>><td colspan="<?= $invoicePendingOnly ? 8 : 7 ?>" class="empty"><?= $invoiceHasSearchFilters
                             ? 'No se encontraron facturas con esta búsqueda y los filtros activos.'
                             : 'No hay facturas para mostrar.' ?></td></tr>
                 </tbody></table></div>

@@ -31,40 +31,28 @@
     const emptyRow = table.querySelector('[data-invoice-empty]');
     const pending = Array.from(table.querySelectorAll('[data-invoice-sat-id]'));
     const refreshStates = async () => {
-        let badge;
-        while ((badge = pending.shift())) {
-            badge.setAttribute('aria-busy', 'true');
+        let row;
+        while ((row = pending.shift())) {
             try {
                 const reply = await fetch('?invoice_status=1', {
                     method: 'POST',
                     headers: {'Accept': 'application/json'},
                     body: new URLSearchParams({
-                        id: badge.dataset.invoiceSatId,
+                        id: row.dataset.invoiceSatId,
                         csrf_token: table.dataset.invoiceStatusToken,
                     }),
                 });
                 const result = await reply.json();
-                if (!reply.ok || !result.ok || !result.estado) {
-                    throw new Error(result.message || 'El estado no está disponible.');
+                if (!reply.ok || !result.ok || result.cancelada !== true) continue;
+
+                row.remove();
+                const remaining = table.querySelectorAll('[data-invoice-row]').length;
+                if (pageCount) {
+                    pageCount.textContent = remaining === 1 ? '1 resultado en esta página' : remaining + ' resultados en esta página';
                 }
-                if (result.cancelada) {
-                    badge.closest('[data-invoice-row]')?.remove();
-                    const remaining = table.querySelectorAll('[data-invoice-row]').length;
-                    if (pageCount) {
-                        pageCount.textContent = remaining === 1 ? '1 resultado en esta página' : remaining + ' resultados en esta página';
-                    }
-                    if (emptyRow) emptyRow.hidden = remaining !== 0;
-                    continue;
-                }
-                const state = result.estado.toLocaleLowerCase('es-MX');
-                badge.textContent = result.estado;
-                badge.classList.remove('is-neutral');
-                badge.classList.add(state === 'vigente' ? 'is-success' : 'is-warning');
-                badge.title = 'Estado consultado en el SAT';
-            } catch (error) {
-                badge.title = 'Estado registrado en Sistema 14. ' + error.message;
-            } finally {
-                badge.removeAttribute('aria-busy');
+                if (emptyRow) emptyRow.hidden = remaining !== 0;
+            } catch {
+                // La fila se conserva hasta recibir una cancelación confirmada.
             }
         }
     };

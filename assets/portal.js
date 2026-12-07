@@ -48,8 +48,10 @@
         if (event.defaultPrevented) return;
         const form = event.target;
         if (!(form instanceof HTMLFormElement)) return;
-        const action = form.querySelector('[name="action"]')?.value || '';
         const submitter = event.submitter;
+        const method = (submitter?.getAttribute('formmethod') ?? form.method).toLowerCase();
+        if (method === 'dialog') return;
+        const action = form.querySelector('[name="action"]')?.value || '';
         const isStampOnSave = ['invoice_create', 'invoice_update', 'complement_create'].includes(action)
             && submitter?.name === 'stamp_on_save' && submitter.value === '1';
         const operationKey = isStampOnSave ? (action === 'complement_create' ? 'complement_stamp' : 'invoice_stamp') : action;
@@ -63,8 +65,8 @@
         const target = new URL(form.getAttribute('action') || window.location.href, window.location.href);
         const copy = moduleLoaderCopy(target);
         showSystemLoader(
-            form.method.toLowerCase() === 'post' ? 'Procesando operación' : copy[0],
-            form.method.toLowerCase() === 'post' ? 'Validando y guardando la información de forma segura…' : copy[1],
+            method === 'post' ? 'Procesando operación' : copy[0],
+            method === 'post' ? 'Validando y guardando la información de forma segura…' : copy[1],
             {delay: 180}
         );
     });
