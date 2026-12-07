@@ -1,4 +1,10 @@
 (() => {
+    document.querySelector('[data-invoice-payment-filter]')?.addEventListener('change', (event) => {
+        if (event.target.matches('input[name="payment_method"]:checked')) {
+            event.target.form?.requestSubmit();
+        }
+    });
+
     const preview = document.getElementById('invoicePdfPreview');
     if (preview && typeof preview.showModal === 'function') {
         const frame = document.getElementById('invoicePdfFrame');

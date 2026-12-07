@@ -1305,7 +1305,15 @@ textarea:focus {
 
 .invoice-table {
     table-layout: fixed;
+    min-width: 50rem;
     white-space: normal;
+}
+
+.invoice-table .invoice-date {
+    display: block;
+    overflow-wrap: anywhere;
+    font-weight: 720;
+    line-height: 1.35;
 }
 
 .movement-table.invoice-table .invoice-id-cell {
@@ -1557,6 +1565,10 @@ textarea:focus {
     border: 1px solid var(--color-border-control);
     border-radius: 11px;
     background: var(--color-surface-subtle);
+}
+
+.invoice-payment-filter > div {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .movement-date-type label {

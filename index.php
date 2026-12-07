@@ -356,6 +356,8 @@ $withMovementReturn = static function (string $route) use ($movementReturnUrl, $
 $invoiceModule = in_array($invoiceView, ['list', 'create', 'edit', 'complements', 'provider-upload'], true);
 $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1';
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
+$requestedPaymentMethod = $_GET['payment_method'] ?? '';
+$invoicePaymentMethod = in_array($requestedPaymentMethod, ['PPD', 'PUE'], true) ? $requestedPaymentMethod : '';
 $documentListSearch = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 160) : '';
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
@@ -378,7 +380,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
         $search = $documentListSearch;
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
         if ($invoiceModule) {
-            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly);
+            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod);
             $headers = [
                 'id' => 'ID', 'fecha' => 'Fecha', 'serie' => 'Serie', 'folio' => 'Folio',
                 'uuid' => 'UUID', 'empresa' => 'Empresa emisora', 'cliente' => 'Cliente',
