@@ -358,21 +358,36 @@ final class InvoiceRepository
 
         $relationsQuery = $this->pdo->prepare('SELECT rel.id, rel.id_complemento, rel.monto,
             rel.num_pago, rel.saldo, rel.restante, rel.fecha_pago,
-            fc.serie, fc.folio, fc.uuid, fc.status, fc.status_error
+            fc.serie, fc.folio, fc.uuid
             FROM facturar_rel_complementos rel
             INNER JOIN facturas_complementos fc ON fc.id = rel.id_complemento
-            WHERE rel.id_factura = :invoice' . ($this->portal?->scope('fc.nombre', 'fc.razon') ?? '') . '
+            WHERE rel.id_factura = :invoice AND TRIM(COALESCE(fc.uuid, \'\')) <> \'\''
+            . ($this->portal?->scope('fc.nombre', 'fc.razon') ?? '') . '
             ORDER BY rel.num_pago ASC, rel.id ASC');
         $relationsQuery->execute(['invoice' => $invoiceId]);
         $relations = $relationsQuery->fetchAll();
         $paid = (float) $invoice['total_paid'];
         $invoice['paid'] = round($paid, 2);
         $invoice['balance'] = max(0, round((float) $invoice['total_iva'] - $paid, 2));
-        $invoice['complement_count'] = count(array_unique(array_map(
-            static fn (array $relation): int => (int) $relation['id_complemento'], $relations
-        )));
         $invoice['complements'] = $relations;
         return $invoice;
+    }
+
+    public function associatedComplementForSatStatus(int $invoiceId, int $complementId): ?array
+    {
+        $query = $this->pdo->prepare('SELECT fc.uuid, fc.sello_cfd, e.rfc AS issuer_rfc, cc.rfc AS receiver_rfc
+            FROM facturar_rel_complementos rel
+            INNER JOIN facturas f ON f.id = rel.id_factura
+            INNER JOIN facturas_complementos fc ON fc.id = rel.id_complemento
+            LEFT JOIN empresas e ON e.id = fc.razon
+            LEFT JOIN claves_cortas cc ON cc.id = fc.id_clave_corta
+            WHERE f.id = :invoice AND fc.id = :complement AND COALESCE(f.desactivado, 0) = 0
+            AND TRIM(COALESCE(fc.uuid, \'\')) <> \'\''
+            . ($this->portal?->scope('f.nombre', 'f.razon') ?? '')
+            . ($this->portal?->scope('fc.nombre', 'fc.razon') ?? '') . ' LIMIT 1');
+        $query->execute(['invoice' => $invoiceId, 'complement' => $complementId]);
+        $complement = $query->fetch();
+        return $complement === false ? null : $complement;
     }
 
     public function create(array $input, int $operatorId, ?int $movementCompanyId = null): int

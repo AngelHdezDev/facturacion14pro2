@@ -5,7 +5,7 @@ declare(strict_types=1);
 $providerOperation = $_GET['provider_document'] ?? '';
 $providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
 $providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'public-download'], true);
-$jsonRequest = $providerUploadApi || $providerAutomationApi || isset($_GET['invoice_status'])
+$jsonRequest = $providerUploadApi || $providerAutomationApi || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status'])
     || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
     ini_set('display_errors', '0');
@@ -98,7 +98,7 @@ if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
         ? 'Tu usuario no tiene una cartera asignada. Solicita la asignación a un administrador.'
         : 'Tu usuario no tiene acceso a esta operación.';
     if (isset($_GET['data']) || isset($_GET['global_search']) || isset($_GET['invoice_email'])
-        || isset($_GET['invoice_status']) || isset($_GET['complement_email'])) {
+        || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status']) || isset($_GET['complement_email'])) {
         header('Content-Type: application/json; charset=UTF-8');
         echo json_encode(['ok' => false, 'message' => $message], JSON_UNESCAPED_UNICODE);
     } else {
@@ -265,6 +265,37 @@ if (($_GET['invoice_status'] ?? '') === '1' && $_SERVER['REQUEST_METHOD'] === 'P
         error_log('Consulta de estado CFDI #' . $invoiceId . ': ' . $exception->getMessage());
         http_response_code(502);
         echo json_encode(['ok' => false, 'message' => 'No se pudo comprobar el estado en el SAT.'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
+if (($_GET['associated_complement_status'] ?? '') === '1' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    try {
+        verify_csrf();
+    } catch (RuntimeException) {
+        http_response_code(403);
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+    $invoiceId = filter_var($_POST['invoice_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $complementId = filter_var($_POST['complement_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    try {
+        $complement = $invoiceId && $complementId
+            ? invoice_repository()->associatedComplementForSatStatus($invoiceId, $complementId) : null;
+        if ($complement === null) {
+            http_response_code(404);
+            echo json_encode(['ok' => false]);
+            exit;
+        }
+        session_write_close();
+        $state = (new App\InvoiceSatStatus())->lookup($complement, paymentComplement: true);
+        echo json_encode(['ok' => true, 'vigente' => strcasecmp($state, 'Vigente') === 0]);
+    } catch (Throwable $exception) {
+        error_log('Consulta SAT del complemento #' . $complementId . ': ' . $exception->getMessage());
+        http_response_code(502);
+        echo json_encode(['ok' => false]);
     }
     exit;
 }
@@ -980,7 +1011,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/global-search.js"></script>
 <script src="assets/searchable-select.js"></script>
 <script src="assets/portal.js?v=<?= e(filemtime(APP_ROOT . '/assets/portal.js')) ?>"></script>
-<?php if ($invoiceView === 'list'): ?>
+<?php if (in_array($invoiceView, ['list', 'complements'], true)): ?>
     <script src="assets/invoice-list.js?v=<?= e(filemtime(APP_ROOT . '/assets/invoice-list.js')) ?>"></script>
 <?php endif; ?>
 <?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>

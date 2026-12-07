@@ -10,20 +10,20 @@ use RuntimeException;
 
 final class InvoiceSatStatus
 {
-    public function lookup(array $invoice): string
+    public function lookup(array $documentData, bool $paymentComplement = false): string
     {
-        $uuid = strtoupper(trim((string) $invoice['uuid']));
-        $issuer = strtoupper(trim((string) $invoice['issuer_rfc']));
-        $receiver = strtoupper(trim((string) $invoice['receiver_rfc']));
+        $uuid = strtoupper(trim((string) $documentData['uuid']));
+        $issuer = strtoupper(trim((string) $documentData['issuer_rfc']));
+        $receiver = strtoupper(trim((string) $documentData['receiver_rfc']));
         if (!preg_match('/^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/D', $uuid)
             || $issuer === '' || $receiver === '') {
-            throw new RuntimeException('La factura no tiene los datos necesarios para consultar al SAT.');
+            throw new RuntimeException('El CFDI no tiene los datos necesarios para consultar al SAT.');
         }
 
         $expression = http_build_query([
             'id' => $uuid, 're' => $issuer, 'rr' => $receiver,
-            'tt' => number_format((float) $invoice['total'], 6, '.', ''),
-            'fe' => substr(trim((string) $invoice['sello_cfd']), -8),
+            'tt' => $paymentComplement ? '0.00' : number_format((float) $documentData['total'], 6, '.', ''),
+            'fe' => substr(trim((string) $documentData['sello_cfd']), -8),
         ], '', '&', PHP_QUERY_RFC3986);
         $query = htmlspecialchars('?' . $expression, ENT_XML1 | ENT_QUOTES, 'UTF-8');
         $soap = '<?xml version="1.0" encoding="UTF-8"?>'

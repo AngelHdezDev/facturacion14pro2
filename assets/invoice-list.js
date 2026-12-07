@@ -32,6 +32,55 @@
         });
     }
 
+    const complementTable = document.querySelector('[data-complement-sat-token]');
+    if (complementTable) {
+        const rowsById = new Map();
+        complementTable.querySelectorAll('[data-complement-sat-id]').forEach((row) => {
+            const id = row.dataset.complementSatId;
+            if (!rowsById.has(id)) rowsById.set(id, []);
+            rowsById.get(id).push(row);
+        });
+        const remaining = Array.from(rowsById.keys());
+        const count = document.querySelector('[data-complement-sat-count]');
+        const message = complementTable.querySelector('[data-complement-sat-message]');
+        let confirmed = 0;
+        let failed = false;
+        const checkComplements = async () => {
+            let id;
+            while ((id = remaining.shift()) !== undefined) {
+                try {
+                    const reply = await fetch('?associated_complement_status=1', {
+                        method: 'POST',
+                        headers: {'Accept': 'application/json'},
+                        body: new URLSearchParams({
+                            invoice_id: complementTable.dataset.complementSatInvoice,
+                            complement_id: id,
+                            csrf_token: complementTable.dataset.complementSatToken,
+                        }),
+                    });
+                    const result = await reply.json();
+                    if (!reply.ok || !result.ok) {
+                        failed = true;
+                    } else if (result.vigente === true) {
+                        rowsById.get(id).forEach((row) => { row.hidden = false; });
+                        confirmed++;
+                    }
+                } catch {
+                    failed = true;
+                }
+            }
+        };
+
+        if (remaining.length > 0) {
+            Promise.all(Array.from({length: Math.min(4, remaining.length)}, checkComplements)).then(() => {
+                count.textContent = confirmed.toLocaleString('es-MX');
+                message.textContent = failed ? 'No se pudo confirmar el estado de uno o más complementos en el SAT.'
+                    : 'Esta factura no tiene complementos asociados vigentes.';
+                message.closest('tr').hidden = !failed && confirmed > 0;
+            });
+        }
+    }
+
     const table = document.querySelector('[data-invoice-status-token]');
     if (!table) return;
     const pageCount = document.querySelector('[data-invoice-page-count]');

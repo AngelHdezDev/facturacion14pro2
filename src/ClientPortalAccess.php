@@ -61,6 +61,7 @@ final class ClientPortalAccess
             'document' => [['invoice_pdf', 'invoice_pre_pdf', 'invoice_xml', 'invoice_pre_xml', 'complement_pdf', 'complement_xml'], ['GET'], 'id payment_id'],
             'invoice_email' => [['1'], ['POST'], ''],
             'invoice_status' => [['1'], ['POST'], ''],
+            'associated_complement_status' => [['1'], ['POST'], ''],
             'complement_email' => [['1'], ['POST'], ''],
             'global_search' => [['1'], ['GET'], 'q'],
             'security' => [['passkeys'], ['GET'], ''],
