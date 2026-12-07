@@ -1308,6 +1308,23 @@ textarea:focus {
     white-space: normal;
 }
 
+.movement-table.invoice-table .invoice-id-cell {
+    width: 116px;
+    font-variant-numeric: tabular-nums;
+}
+
+.invoice-id-cell strong,
+.invoice-id-cell small {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.invoice-id-cell small {
+    margin-top: 3px;
+    color: var(--color-muted);
+    font-size: 11px;
+}
+
 .invoice-table th:has(#prefacturaSelectAll) {
     width: 40px;
 }

@@ -139,9 +139,11 @@ final class InvoiceRepository
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
             LEFT JOIN (
-                SELECT id_factura, SUM(monto) AS total_pagado
-                FROM facturar_rel_complementos
-                GROUP BY id_factura
+                SELECT rel.id_factura, SUM(rel.monto) AS total_pagado, COUNT(fc.id) > 0 AS has_visible_complements
+                FROM facturar_rel_complementos rel
+                LEFT JOIN facturas_complementos fc ON fc.id = rel.id_complemento'
+                    . ($this->portal?->scope('fc.nombre', 'fc.razon') ?? '') . '
+                GROUP BY rel.id_factura
             ) pagos_factura ON pagos_factura.id_factura = f.id
             LEFT JOIN usuarios u ON u.id = f.usuario_crea ';
         $page = max(1, $page);
@@ -155,6 +157,7 @@ final class InvoiceRepository
             f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
             f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
             GREATEST(0, f.total_iva - COALESCE(pagos_factura.total_pagado, 0)) AS saldo_pendiente,
+            COALESCE(pagos_factura.has_visible_complements, 0) AS has_visible_complements,
             c.nombre AS cliente, c.correo AS cliente_correo,
             e.razon AS empresa, cc.razon_social AS receptor, cc.rfc,
             fp.forma_pago, mp.metodo_pago, COALESCE(u.nombre, "AUTO") AS usuario' .

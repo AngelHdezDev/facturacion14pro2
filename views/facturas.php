@@ -181,7 +181,7 @@
                 <?php endif; ?>
                 <div class="table-wrap"><table class="movement-table invoice-table" data-invoice-status-token="<?= e(csrf_token()) ?>"><thead><tr>
                     <?php if ($invoicePendingOnly): ?><th><input type="checkbox" id="prefacturaSelectAll" aria-label="Seleccionar todas las prefacturas de esta página" disabled></th><?php endif; ?>
-                    <th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th>
+                    <th class="invoice-id-cell">ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th>
                     <th<?= $invoicePendingOnly ? '' : ' class="invoice-issued-actions-heading"' ?>>Acciones</th>
                 </tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?>
                 <?php
@@ -198,7 +198,7 @@
                             <input type="checkbox" name="invoice_ids[]" value="<?= e($row['id']) ?>" form="prefacturaSelectionForm" aria-label="Seleccionar prefactura #<?= e($row['id']) ?>">
                         <?php endif; ?></td>
                     <?php endif; ?>
-                    <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></span></td>
+                    <td class="invoice-id-cell"><strong>#<?= e($row['id']) ?></strong><small><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></small></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?><?= $row['id_pago'] ? ' · Pago #' . e($row['id_pago']) : '' ?></span></td>
@@ -213,7 +213,9 @@
                                         data-invoice-email-trigger data-invoice-id="<?= e($row['id']) ?>"
                                         data-invoice-folio="<?= e($invoiceFolio) ?>"
                                         data-invoice-email="<?= e($row['cliente_correo'] ?? '') ?>">Enviar PDF y XML por correo</button>
-                                <a class="button compact" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Complementos asociados</a>
+                                <?php if ((int) $row['has_visible_complements'] === 1): ?>
+                                    <a class="button compact" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Complementos asociados</a>
+                                <?php endif; ?>
                             </div>
                         <?php elseif ($invoicePendingOnly && $invoiceIsPending): ?>
                             <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-haspopup="menu"
