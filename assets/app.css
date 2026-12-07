@@ -3458,29 +3458,29 @@ tbody tr:hover {
     gap: 8px;
 }
 
-.invoice-pagination,
-.invoice-pagination .invoice-pagination-details {
+.document-pagination,
+.document-pagination .document-pagination-details {
     flex-wrap: wrap;
 }
 
-.invoice-pagination .invoice-pagination-details,
-.invoice-pagination label {
+.document-pagination .document-pagination-details,
+.document-pagination label {
     align-items: center;
     gap: 12px;
 }
 
-.invoice-pagination label {
+.document-pagination label {
     display: inline-flex;
     font-size: 13px;
 }
 
-.invoice-pagination select {
+.document-pagination select {
     width: auto;
     min-width: 74px;
     min-height: 36px;
 }
 
-.invoice-pagination-current {
+.document-pagination-current {
     min-width: 54px;
     text-align: center;
     white-space: nowrap;

@@ -4,8 +4,7 @@
             event.target.form?.requestSubmit();
         }
     });
-    const pageSize = document.querySelector('[data-invoice-page-size]');
-    pageSize?.addEventListener('change', () => pageSize.form?.requestSubmit());
+    const pageSize = document.querySelector('[data-document-page-size]');
 
     const preview = document.getElementById('invoicePdfPreview');
     if (preview && typeof preview.showModal === 'function') {
@@ -36,9 +35,9 @@
     const table = document.querySelector('[data-invoice-status-token]');
     if (!table) return;
     const pageCount = document.querySelector('[data-invoice-page-count]');
-    const shownCount = document.querySelector('[data-invoice-shown]');
-    const totalCount = document.querySelector('[data-invoice-total]');
-    const pageIndicator = document.querySelector('[data-invoice-current-page]');
+    const shownCount = document.querySelector('[data-document-shown]');
+    const totalCount = document.querySelector('[data-document-total]');
+    const pageIndicator = document.querySelector('[data-document-current-page]');
     const emptyRow = table.querySelector('[data-invoice-empty]');
     const candidates = Array.from(table.querySelectorAll('[data-invoice-sat-id]'));
     const pending = [];
@@ -46,14 +45,14 @@
 
     const updatePagination = (remaining) => {
         if (!shownCount || !totalCount || !pageSize || !pageIndicator) return;
-        const total = Math.max(0, Number(totalCount.dataset.invoiceTotal) - 1);
-        const current = Number(pageIndicator.dataset.invoiceCurrentPage);
+        const total = Math.max(0, Number(totalCount.dataset.documentTotal) - 1);
+        const current = Number(pageIndicator.dataset.documentCurrentPage);
         const last = Math.max(current, Math.ceil(total / Number(pageSize.value)));
         shownCount.textContent = remaining.toLocaleString('es-MX');
-        totalCount.dataset.invoiceTotal = total;
+        totalCount.dataset.documentTotal = total;
         totalCount.textContent = total.toLocaleString('es-MX');
         pageIndicator.textContent = current + ' / ' + last;
-        const next = document.querySelector('[data-invoice-next]');
+        const next = document.querySelector('[data-document-next]');
         if (current >= last && next) {
             const disabled = document.createElement('button');
             disabled.type = 'button';

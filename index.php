@@ -359,6 +359,10 @@ $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') ==
 $requestedPaymentMethod = $_GET['payment_method'] ?? '';
 $invoicePaymentMethod = in_array($requestedPaymentMethod, ['PPD', 'PUE'], true) ? $requestedPaymentMethod : '';
 $documentListSearch = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 160) : '';
+$documentPageSizes = [25, 50, 100, 500];
+$documentPerPage = filter_var($_GET['per_page'] ?? null, FILTER_VALIDATE_INT);
+$documentPerPage = in_array($documentPerPage, $documentPageSizes, true) ? $documentPerPage : 25;
+$documentRequestedPage = max(1, filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1);
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
 $canIssueFiscalDocuments = $hasWallet && ($movementPaymentId !== null || $clientPortal->companies() !== []);

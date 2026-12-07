@@ -1,5 +1,5 @@
         <?php
-        $movementPage = max(1, (int) ($_GET['page'] ?? 1));
+        $movementPage = $documentRequestedPage;
         $movementSearch = trim((string) ($_GET['q'] ?? ''));
         [$movementFrom, $movementTo] = in_array($movementKey, ['cartera', 'asignados'], true)
             ? filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '')
@@ -8,7 +8,9 @@
         $requestedMovementDateType = $_GET['date_type'] ?? $defaultMovementDateType;
         $movementDateType = in_array($requestedMovementDateType, ['bank', 'assigned'], true)
             ? $requestedMovementDateType : $defaultMovementDateType;
-        $requestedMovementPerPage = strtolower(trim((string) ($_GET['per_page'] ?? '25')));
+        $requestedMovementPerPage = is_string($_GET['per_page'] ?? null)
+            ? strtolower(trim($_GET['per_page']))
+            : '25';
         $movementPerPageValue = '25';
         $movementPerPage = 25;
         $movementDocumentFilterLabels = [
@@ -70,7 +72,10 @@
         $movementHasAppliedFilter = $movementSearch !== '' || $movementFrom !== '' || $movementTo !== ''
             || $movementDocumentFilters !== [] || $movementTypeFilter !== ''
             || $movementExcludedCompanies !== [];
-        if ($movementSupportsFullPagination && in_array($requestedMovementPerPage, ['25', '50', '100'], true)) {
+        if ($movementKey === 'asignados') {
+            $movementPerPage = $documentPerPage;
+            $movementPerPageValue = (string) $documentPerPage;
+        } elseif ($movementSupportsFullPagination && in_array($requestedMovementPerPage, ['25', '50', '100'], true)) {
             $movementPerPageValue = $requestedMovementPerPage;
             $movementPerPage = (int) $requestedMovementPerPage;
         } elseif ($movementSupportsFullPagination && $requestedMovementPerPage === 'all' && $movementHasAppliedFilter) {
@@ -124,7 +129,7 @@
         $captureMovementId = $movementKey === 'asignados' ? filter_var($_GET['capture_movement'] ?? null, FILTER_VALIDATE_INT) : false;
         $bankCapture = $captureMovementId > 0 ? movement_repository()->bankCaptureForMovement($captureMovementId) : null;
         $movementPageNumbers = [];
-        if ($movementSupportsFullPagination && $movementPerPageValue !== 'all' && $movementResult) {
+        if ($movementKey !== 'asignados' && $movementSupportsFullPagination && $movementPerPageValue !== 'all' && $movementResult) {
             $currentMovementPage = (int) $movementResult['page'];
             $lastMovementPage = (int) $movementResult['lastPage'];
             $firstVisiblePage = max(1, $currentMovementPage - 2);
@@ -166,7 +171,7 @@
         <section class="panel movement-panel<?= $movementKey === 'cartera' ? ' movement-panel-cartera' : '' ?>">
             <div class="panel-heading list-tools">
                 <div><p class="eyebrow">Movimientos</p><h2><?= number_format((int) $movementResult['total']) ?> movimientos</h2><p class="panel-copy"><?= $movementListsAll ? 'Total de movimientos pendientes' : ($movementSupportsFullPagination ? 'Total de resultados encontrados' : 'Resultados de la página actual') ?></p></div>
-                <form method="get" class="search<?= $movementKey === 'asignados' ? ' movement-filter-toolbar' : '' ?>"<?= $movementHasVisibleSearch ? ' data-visible-movement-search' : '' ?><?= $movementListsAll ? ' data-local-movement-search' : '' ?>>
+                <form method="get" id="movementListFilters" class="search<?= $movementKey === 'asignados' ? ' movement-filter-toolbar' : '' ?>"<?= $movementHasVisibleSearch ? ' data-visible-movement-search' : '' ?><?= $movementListsAll ? ' data-local-movement-search' : '' ?>>
                     <input type="hidden" name="movement" value="<?= e($movementKey) ?>">
                     <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
@@ -218,7 +223,7 @@
                             <small>Con documento y Sin documento son excluyentes, aplican solo a depósitos y se desactivan al seleccionar Retiros.</small>
                         </fieldset>
                     <?php endif; ?>
-                    <?php if ($movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>
+                    <?php if ($movementKey !== 'asignados' && $movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>
                     <?php if (!$movementListsAll): ?><button class="button<?= $movementKey === 'asignados' ? ' movement-filter-submit' : '' ?>" type="submit">Buscar</button><?php endif; ?>
                     <?php if ($movementKey === 'cartera' && ($movementSearch !== '' || $movementFrom !== '' || $movementTo !== '' || $movementDateType !== 'bank')): ?><a class="button subtle" href="?<?= e(http_build_query(['movement'=>'cartera','client'=>$movementClient['id'] ?? null])) ?>">Limpiar</a><?php endif; ?>
                     <?php if ($movementHasVisibleSearch): ?><small class="movement-visible-search-status" id="visibleMovementSearchStatus" data-visible-movement-status aria-live="polite"><?= number_format(count($movementResult['rows'])) ?> registros visibles. <?= $movementListsAll ? 'Escribe para filtrar todos los movimientos pendientes.' : 'Escribe para filtrar esta página; presiona Enter para buscar en todo el historial.' ?></small><?php endif; ?>
@@ -437,6 +442,16 @@
                     </tbody>
                 </table>
             </div>
+            <?php if ($movementKey === 'asignados'): ?>
+                <?php
+                $pagination = [
+                    'shown' => count($movementResult['rows']), 'total' => (int) $movementResult['total'],
+                    'page' => (int) $movementResult['page'], 'lastPage' => (int) $movementResult['lastPage'],
+                    'label' => 'movimientos', 'form' => 'movementListFilters', 'filters' => $movementPaginationQuery,
+                ];
+                require __DIR__ . '/document-pagination.php';
+                ?>
+            <?php else: ?>
             <div class="pagination">
                 <span><?php if ($movementSupportsFullPagination && $movementPerPageValue === 'all'): ?><?= number_format((int) $movementResult['total']) ?> resultados<?php elseif ($movementSupportsFullPagination): ?>Página <?= e($movementResult['page']) ?> de <?= e($movementResult['lastPage']) ?> · <?= number_format((int) $movementResult['total']) ?> resultados<?php else: ?>Página <?= e($movementResult['page']) ?><?= $movementResult['hasNext'] ? ' · Hay más resultados' : '' ?><?php endif; ?></span>
                 <?php if ($movementSupportsFullPagination && $movementPerPageValue !== 'all'): ?>
@@ -451,4 +466,5 @@
                     <div><?php if ($movementResult['page'] > 1): ?><a class="button" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => $movementResult['page'] - 1])) ?>">← Anterior</a><?php endif; ?><?php if ($movementResult['hasNext']): ?><a class="button" href="?<?= e(http_build_query($movementPaginationQuery + ['page' => $movementResult['page'] + 1])) ?>">Siguiente →</a><?php endif; ?></div>
                 <?php endif; ?>
             </div>
+            <?php endif; ?>
         </section>

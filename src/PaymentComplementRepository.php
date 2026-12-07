@@ -10,6 +10,11 @@ use Throwable;
 
 final class PaymentComplementRepository
 {
+    private const LIST_FROM = ' FROM facturas_complementos fc
+        LEFT JOIN clientes c ON c.id = fc.nombre
+        LEFT JOIN empresas e ON e.id = fc.razon
+        LEFT JOIN claves_cortas cc ON cc.id = fc.id_clave_corta';
+
     private const ALLOWED_TYPES = ['T', 'T0', 'SV', '4'];
     private const TREATMENT_LABELS = [
         'T' => 'Típico · IVA 16%',
@@ -22,17 +27,8 @@ final class PaymentComplementRepository
     {
     }
 
-    public function paginate(
-        string $search,
-        int $page,
-        int $perPage = 30,
-        string $dateFrom = '',
-        string $dateTo = ''
-    ): array
+    private function listConditions(string $search, string $dateFrom, string $dateTo): array
     {
-        $page = max(1, $page);
-        $offset = ($page - 1) * $perPage;
-        $limit = $perPage + 1;
         $where = ' WHERE 1 = 1';
         $where .= $this->portal?->scope('fc.nombre', 'fc.razon') ?? '';
         $params = [];
@@ -56,31 +52,72 @@ final class PaymentComplementRepository
             $where .= ' AND fc.fecha_pago < :date_to';
             $params['date_to'] = (new \DateTimeImmutable($dateTo))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         }
+        return [$where, $params];
+    }
 
-        $relatedInvoices = $this->portal === null ? '' : ' AND EXISTS (
-            SELECT 1 FROM facturas f WHERE f.id = rel.id_factura' . $this->portal->scope('f.nombre') . ')';
+    public function countForList(string $search, string $dateFrom = '', string $dateTo = ''): int
+    {
+        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo);
+        $query = $this->pdo->prepare('SELECT COUNT(*)' . self::LIST_FROM . $where);
+        $query->execute($params);
+        return (int) $query->fetchColumn();
+    }
+
+    public function paginate(
+        string $search,
+        int $page,
+        int $perPage = 30,
+        string $dateFrom = '',
+        string $dateTo = ''
+    ): array {
+        $page = max(1, $page);
+        $offset = ($page - 1) * $perPage;
+        $limit = $perPage + 1;
+        [$where, $params] = $this->listConditions($search, $dateFrom, $dateTo);
         $query = $this->pdo->prepare("SELECT fc.id, fc.serie, fc.folio, fc.razon AS company_id, fc.total_factura,
             fc.uuid, fc.fecha_timbrado, fc.fecha_pago, fc.status, fc.status_error,
             fc.cadena AS tipo_complemento, c.nombre AS cliente,
             NULLIF(TRIM(c.correo2), '') AS cliente_correo, e.razon AS empresa,
-            cc.razon_social AS receptor, cc.rfc, fp.forma_pago,
-            COALESCE(cf.folio, fc.folio) AS folio_interno,
-            (SELECT COUNT(*) FROM facturar_rel_complementos rel WHERE rel.id_complemento = fc.id{$relatedInvoices}) AS facturas_relacionadas
-            FROM facturas_complementos fc
-            LEFT JOIN clientes c ON c.id = fc.nombre
-            LEFT JOIN empresas e ON e.id = fc.razon
-            LEFT JOIN claves_cortas cc ON cc.id = fc.id_clave_corta
+            cc.razon_social AS receptor, cc.rfc, fp.forma_pago"
+            . self::LIST_FROM . "
             LEFT JOIN formas_pago fp ON fp.id = fc.forma_pago
-            LEFT JOIN complementos_folio cf ON cf.id = (
-                SELECT MAX(cf2.id) FROM complementos_folio cf2 WHERE cf2.id_factura = fc.id
-            ){$where} ORDER BY fc.id DESC LIMIT {$limit} OFFSET {$offset}");
+            {$where} ORDER BY fc.id DESC LIMIT {$limit} OFFSET {$offset}");
         $query->execute($params);
         $rows = $query->fetchAll();
         $hasNext = count($rows) > $perPage;
         if ($hasNext) {
             array_pop($rows);
         }
-        return ['rows' => $rows, 'page' => $page, 'hasNext' => $hasNext];
+        return ['rows' => $this->withListDetails($rows), 'page' => $page, 'hasNext' => $hasNext];
+    }
+
+    private function withListDetails(array $rows): array
+    {
+        if ($rows === []) {
+            return $rows;
+        }
+        $ids = array_column($rows, 'id');
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $folios = $this->pdo->prepare("SELECT cf.id_factura, cf.folio FROM complementos_folio cf
+            INNER JOIN (
+                SELECT MAX(id) AS id FROM complementos_folio WHERE id_factura IN ({$placeholders}) GROUP BY id_factura
+            ) ultimo ON ultimo.id = cf.id");
+        $folios->execute($ids);
+        $foliosById = $folios->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $relatedInvoices = $this->portal === null ? '' : ' AND EXISTS (
+            SELECT 1 FROM facturas f WHERE f.id = rel.id_factura' . $this->portal->scope('f.nombre') . ')';
+        $relations = $this->pdo->prepare("SELECT rel.id_complemento, COUNT(*) FROM facturar_rel_complementos rel
+            WHERE rel.id_complemento IN ({$placeholders}){$relatedInvoices} GROUP BY rel.id_complemento");
+        $relations->execute($ids);
+        $relationsById = $relations->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        foreach ($rows as &$row) {
+            $row['folio_interno'] = $foliosById[$row['id']] ?? $row['folio'];
+            $row['facturas_relacionadas'] = $relationsById[$row['id']] ?? 0;
+        }
+        unset($row);
+        return $rows;
     }
 
     public function exportRows(string $search, string $dateFrom = '', string $dateTo = ''): array

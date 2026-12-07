@@ -136,21 +136,18 @@
             <?php endif; ?>
         <?php else: ?>
             <?php
-            $invoicePageSizes = [25, 50, 100, 500];
-            $invoicePerPage = filter_var($_GET['per_page'] ?? null, FILTER_VALIDATE_INT);
-            $invoicePerPage = in_array($invoicePerPage, $invoicePageSizes, true) ? $invoicePerPage : 25;
             $invoiceSearch = $documentListSearch;
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
             $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentMethod);
             $invoiceTotal = $invoicePendingOnly ? $invoicePendingCount
                 : invoice_repository()->countForList($invoiceSearch, $invoiceFrom, $invoiceTo, false, $invoiceAutomaticOnly, $invoicePaymentMethod);
-            $invoiceLastPage = max(1, (int) ceil($invoiceTotal / $invoicePerPage));
-            $invoicePage = min($invoiceLastPage, max(1, filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1));
-            $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, $invoicePerPage, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod);
+            $invoiceLastPage = max(1, (int) ceil($invoiceTotal / $documentPerPage));
+            $invoicePage = min($invoiceLastPage, $documentRequestedPage);
+            $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, $documentPerPage, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod);
             $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null,
                 'payment_method' => $invoicePaymentMethod === '' ? null : $invoicePaymentMethod,
-                'per_page' => $invoicePerPage];
+                'per_page' => $documentPerPage];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null]);
             $invoiceHasSearchFilters = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '' || $invoicePaymentMethod !== '';
@@ -272,34 +269,15 @@
                             ? 'No se encontraron facturas con esta búsqueda y los filtros activos.'
                             : 'No hay facturas para mostrar.' ?></td></tr>
                 </tbody></table></div>
-                <div class="pagination invoice-pagination">
-                    <div class="invoice-pagination-details">
-                        <span>Mostrando <strong data-invoice-shown><?= number_format(count($invoiceResult['rows'])) ?></strong>
-                            de <strong data-invoice-total="<?= $invoiceTotal ?>"><?= number_format($invoiceTotal) ?></strong>
-                            <?= $invoicePendingOnly ? 'prefacturas' : 'facturas' ?></span>
-                        <label>Por página
-                            <select name="per_page" form="invoiceListFilters" data-invoice-page-size aria-label="Facturas por página">
-                                <?php foreach ($invoicePageSizes as $size): ?>
-                                    <option value="<?= $size ?>"<?= $size === $invoicePerPage ? ' selected' : '' ?>><?= $size ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
-                    </div>
-                    <nav class="pagination-pages" aria-label="Paginación de facturas">
-                        <?php if ($invoicePage > 1): ?>
-                            <a class="button compact" href="?<?= e(http_build_query($invoiceFilters + ['page' => $invoicePage - 1])) ?>">Anterior</a>
-                        <?php else: ?>
-                            <button class="button compact" type="button" disabled>Anterior</button>
-                        <?php endif; ?>
-                        <span class="operation-badge invoice-pagination-current" aria-current="page"
-                              data-invoice-current-page="<?= $invoicePage ?>"><?= $invoicePage ?> / <?= $invoiceLastPage ?></span>
-                        <?php if ($invoicePage < $invoiceLastPage): ?>
-                            <a class="button compact" data-invoice-next href="?<?= e(http_build_query($invoiceFilters + ['page' => $invoicePage + 1])) ?>">Siguiente</a>
-                        <?php else: ?>
-                            <button class="button compact" type="button" disabled>Siguiente</button>
-                        <?php endif; ?>
-                    </nav>
-                </div>
+                <?php
+                $pagination = [
+                    'shown' => count($invoiceResult['rows']), 'total' => $invoiceTotal,
+                    'page' => $invoicePage, 'lastPage' => $invoiceLastPage,
+                    'label' => $invoicePendingOnly ? 'prefacturas' : 'facturas',
+                    'form' => 'invoiceListFilters', 'filters' => $invoiceFilters,
+                ];
+                require __DIR__ . '/document-pagination.php';
+                ?>
             </section>
             <dialog id="invoicePdfPreview" class="invoice-pdf-dialog" aria-labelledby="invoicePdfPreviewTitle">
                 <header class="invoice-pdf-heading">

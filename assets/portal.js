@@ -71,6 +71,10 @@
         );
     });
 
+    document.querySelectorAll('[data-document-page-size]').forEach((select) => {
+        select.addEventListener('change', () => select.form?.requestSubmit());
+    });
+
     document.addEventListener('click', (event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const link = event.target.closest('a[href]');

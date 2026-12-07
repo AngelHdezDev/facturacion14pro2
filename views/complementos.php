@@ -91,9 +91,39 @@
                 </section>
             <?php endif; ?>
         <?php else: ?>
-            <?php $complementPage = max(1, (int) ($_GET['page'] ?? 1)); $complementSearch = trim((string) ($_GET['q'] ?? '')); [$complementFrom, $complementTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? ''); $complementResult = payment_complement_repository()->paginate($complementSearch, $complementPage, 30, $complementFrom, $complementTo); $complementFilters = ['complement'=>'list','q'=>$complementSearch,'from'=>$complementFrom,'to'=>$complementTo]; ?>
+            <?php
+            $complementSearch = $documentListSearch;
+            [$complementFrom, $complementTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
+            $complements = payment_complement_repository();
+            $complementTotal = $complements->countForList($complementSearch, $complementFrom, $complementTo);
+            $complementLastPage = max(1, (int) ceil($complementTotal / $documentPerPage));
+            $complementPage = min($complementLastPage, $documentRequestedPage);
+            $complementResult = $complements->paginate($complementSearch, $complementPage, $documentPerPage, $complementFrom, $complementTo);
+            $complementFilters = [
+                'complement' => 'list', 'q' => $complementSearch, 'from' => $complementFrom, 'to' => $complementTo,
+                'per_page' => $documentPerPage,
+            ];
+            ?>
             <section class="report-intro"><p>Complementos de recepción de pagos, sus facturas relacionadas y estado fiscal.</p><span class="operation-badge">CFDI tipo P</span></section>
-            <section class="panel"><div class="panel-heading list-tools"><div><p class="eyebrow">Facturación</p><h2>Complementos de pago</h2><p class="panel-copy"><?= number_format(count($complementResult['rows'])) ?> resultados en esta página</p></div><form method="get" class="report-filters document-filters"><input type="hidden" name="complement" value="list"><input type="search" name="q" value="<?= e($complementSearch) ?>" placeholder="ID, UUID, RFC, cliente…" aria-label="Buscar complementos"><label><span>Desde</span><input type="date" name="from" value="<?= e($complementFrom) ?>"></label><label><span>Hasta</span><input type="date" name="to" value="<?= e($complementTo) ?>"></label><button class="button">Filtrar</button><a class="button" href="?<?= e(http_build_query($complementFilters + ['export'=>'xlsx'])) ?>">Exportar a Excel</a><?php if ($complementSearch !== '' || $complementFrom !== '' || $complementTo !== ''): ?><a class="button subtle" href="?complement=list">Limpiar</a><?php endif; ?></form></div>
+            <section class="panel">
+                <div class="panel-heading list-tools">
+                    <div>
+                        <p class="eyebrow">Facturación</p>
+                        <h2>Complementos de pago</h2>
+                        <p class="panel-copy"><?= number_format(count($complementResult['rows'])) ?> resultados en esta página</p>
+                    </div>
+                    <form method="get" id="complementListFilters" class="report-filters document-filters">
+                        <input type="hidden" name="complement" value="list">
+                        <input type="search" name="q" value="<?= e($complementSearch) ?>" maxlength="160" placeholder="ID, UUID, RFC, cliente…" aria-label="Buscar complementos">
+                        <label><span>Desde</span><input type="date" name="from" value="<?= e($complementFrom) ?>"></label>
+                        <label><span>Hasta</span><input type="date" name="to" value="<?= e($complementTo) ?>"></label>
+                        <button class="button" type="submit">Filtrar</button>
+                        <a class="button" href="?<?= e(http_build_query($complementFilters + ['export' => 'xlsx'])) ?>">Exportar a Excel</a>
+                        <?php if ($complementSearch !== '' || $complementFrom !== '' || $complementTo !== ''): ?>
+                            <a class="button subtle" href="?<?= e(http_build_query(['complement' => 'list', 'per_page' => $documentPerPage])) ?>">Limpiar</a>
+                        <?php endif; ?>
+                    </form>
+                </div>
                 <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Timbrar</th><th>Estado / acciones</th></tr></thead><tbody><?php foreach ($complementResult['rows'] as $row): ?><?php $complementStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampComplement = $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="complement" data-record-id="<?= e($row['id']) ?>">
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? 'P') . ($row['folio_interno'] ?? $row['folio'] ?? '')) ?></span><span class="movement-cell-secondary"><b>Fecha:</b> <time datetime="<?= e($row['fecha_pago'] ?? '') ?>"><?= e(display_date($row['fecha_pago'] ?? '', true)) ?></time></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa'] ?: '—') ?></span><span class="movement-cell-secondary"><?= e($row['facturas_relacionadas']) ?> factura(s)</span></td>
@@ -121,6 +151,13 @@
                         </div>
                     </td>
                 </tr><?php endforeach; ?><?php if ($complementResult['rows'] === []): ?><tr><td colspan="7" class="empty">No hay complementos para mostrar.</td></tr><?php endif; ?></tbody></table></div>
-                <div class="pagination"><span>Página <?= $complementResult['page'] ?><?= $complementResult['hasNext'] ? ' · Hay más resultados' : '' ?></span><div><?php if ($complementResult['page'] > 1): ?><a class="button" href="?<?= e(http_build_query($complementFilters + ['page'=>$complementResult['page']-1])) ?>">← Anterior</a><?php endif; ?><?php if ($complementResult['hasNext']): ?><a class="button" href="?<?= e(http_build_query($complementFilters + ['page'=>$complementResult['page']+1])) ?>">Siguiente →</a><?php endif; ?></div></div>
+                <?php
+                $pagination = [
+                    'shown' => count($complementResult['rows']), 'total' => $complementTotal,
+                    'page' => $complementPage, 'lastPage' => $complementLastPage,
+                    'label' => 'complementos', 'form' => 'complementListFilters', 'filters' => $complementFilters,
+                ];
+                require __DIR__ . '/document-pagination.php';
+                ?>
             </section>
         <?php endif; ?>
