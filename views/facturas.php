@@ -152,7 +152,7 @@
                     <div>
                         <p class="eyebrow">Facturación</p>
                         <h2><?= $invoicePendingOnly ? 'Facturas pendientes de timbrado' : 'Facturas' ?></h2>
-                        <p class="panel-copy">
+                        <p class="panel-copy"<?= $invoicePendingOnly ? '' : ' data-invoice-page-count' ?>>
                             <?= $invoicePendingOnly
                                 ? number_format($invoicePendingCount) . ' pendientes de timbrado'
                                 : number_format(count($invoiceResult['rows'])) . ' resultados en esta página' ?>
@@ -179,18 +179,25 @@
                         <button type="submit" class="button compact" disabled>Eliminar seleccionadas</button>
                     </form>
                 <?php endif; ?>
-                <div class="table-wrap"><table class="movement-table invoice-table"><thead><tr>
+                <div class="table-wrap"><table class="movement-table invoice-table" data-invoice-status-token="<?= e(csrf_token()) ?>"><thead><tr>
                     <?php if ($invoicePendingOnly): ?><th><input type="checkbox" id="prefacturaSelectAll" aria-label="Seleccionar todas las prefacturas de esta página" disabled></th><?php endif; ?>
-                    <th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th>
+                    <th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th><th class="invoice-status-heading">Estado</th>
                     <th<?= $invoicePendingOnly ? '' : ' class="invoice-issued-actions-heading"' ?>>Acciones</th>
                 </tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?>
                 <?php
                 $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== '';
                 $invoiceIsPending = App\InvoiceRepository::isPendingDocument($row);
+                $invoiceStatus = App\InvoiceRepository::displayStatus($row);
+                $invoiceStatusTone = match ($invoiceStatus) {
+                    'Cancelado', 'Error' => 'danger',
+                    'Timbrado' => 'neutral',
+                    default => 'warning',
+                };
+                $invoiceFolio = trim((string) ($row['serie'] . $row['folio'])) ?: ('#' . $row['id']);
                 $canDeactivate = $invoiceIsPending && empty($row['has_signed_xml']);
                 $invoiceActionUrl = $invoicePendingOnly ? '?invoice=list&pending=1' : '?invoice=list';
                 ?>
-                <tr<?= $invoicePendingOnly && $invoiceIsPending ? ' data-record-row' : '' ?>>
+                <tr data-invoice-row<?= $invoicePendingOnly && $invoiceIsPending ? ' data-record-row' : '' ?>>
                     <?php if ($invoicePendingOnly): ?>
                         <td><?php if ($canDeactivate): ?>
                             <input type="checkbox" name="invoice_ids[]" value="<?= e($row['id']) ?>" form="prefacturaSelectionForm" aria-label="Seleccionar prefactura #<?= e($row['id']) ?>">
@@ -202,12 +209,16 @@
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?><?= $row['id_pago'] ? ' · Pago #' . e($row['id_pago']) : '' ?></span></td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="movement-cell-main" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
+                    <td><span class="invoice-status-badge is-<?= e($invoiceStatusTone) ?>"
+                        <?php if ($invoiceStatus === 'Timbrado'): ?> data-invoice-sat-id="<?= e($row['id']) ?>" title="Estado registrado en Sistema 14"<?php endif; ?>><?= e($invoiceStatus) ?></span></td>
                     <td>
                         <?php if ($invoiceStamped): ?>
                             <div class="invoice-issued-actions">
+                                <a class="button compact" href="?document=invoice_pdf&amp;id=<?= e($row['id']) ?>"
+                                   data-invoice-preview="Factura <?= e($invoiceFolio) ?>" target="_blank" rel="noopener">Ver PDF</a>
                                 <button type="button" class="button compact"
                                         data-invoice-email-trigger data-invoice-id="<?= e($row['id']) ?>"
-                                        data-invoice-folio="<?= e(trim((string) ($row['serie'] . $row['folio'])) ?: ('#' . $row['id'])) ?>"
+                                        data-invoice-folio="<?= e($invoiceFolio) ?>"
                                         data-invoice-email="<?= e($row['cliente_correo'] ?? '') ?>">Enviar PDF y XML por correo</button>
                                 <a class="button compact" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Complementos asociados</a>
                             </div>
@@ -215,7 +226,8 @@
                             <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-haspopup="menu"
                                     aria-label="Abrir acciones de la factura #<?= e($row['id']) ?>">•••</button>
                             <div class="record-action-source" hidden>
-                                <a data-record-action data-action-icon="document" href="?document=invoice_pdf&amp;id=<?= e($row['id']) ?>" target="_blank" rel="noopener">Ver prefactura</a>
+                                <a data-record-action data-action-icon="document" href="?document=invoice_pdf&amp;id=<?= e($row['id']) ?>"
+                                   data-invoice-preview="Prefactura <?= e($invoiceFolio) ?>" target="_blank" rel="noopener">Ver prefactura</a>
                                 <?php if (App\InvoiceRepository::supportsPendingEdit($row)): ?>
                                     <a data-record-action data-action-icon="✎" href="?invoice=edit&amp;id=<?= e($row['id']) ?>">Editar prefactura</a>
                                 <?php endif; ?>
@@ -245,12 +257,21 @@
                         <?php endif; ?>
                     </td>
                 </tr><?php endforeach; ?>
-                    <?php if ($invoiceResult['rows'] === []): ?>
-                        <tr><td colspan="<?= $invoicePendingOnly ? 8 : 7 ?>" class="empty"><?= $invoiceHasSearchFilters
+                        <tr data-invoice-empty<?= $invoiceResult['rows'] === [] ? '' : ' hidden' ?>><td colspan="<?= $invoicePendingOnly ? 9 : 8 ?>" class="empty"><?= $invoiceHasSearchFilters
                             ? 'No se encontraron facturas con esta búsqueda y los filtros activos.'
                             : 'No hay facturas para mostrar.' ?></td></tr>
-                    <?php endif; ?>
                 </tbody></table></div>
                 <div class="pagination"><span>Página <?= $invoiceResult['page'] ?><?= $invoiceResult['hasNext'] ? ' · Hay más resultados' : '' ?></span><div><?php if ($invoiceResult['page'] > 1): ?><a class="button" href="?<?= e(http_build_query($invoiceFilters + ['page'=>$invoiceResult['page']-1])) ?>">← Anterior</a><?php endif; ?><?php if ($invoiceResult['hasNext']): ?><a class="button" href="?<?= e(http_build_query($invoiceFilters + ['page'=>$invoiceResult['page']+1])) ?>">Siguiente →</a><?php endif; ?></div></div>
             </section>
+            <dialog id="invoicePdfPreview" class="invoice-pdf-dialog" aria-labelledby="invoicePdfPreviewTitle">
+                <header class="invoice-pdf-heading">
+                    <h2 id="invoicePdfPreviewTitle">Vista previa del PDF</h2>
+                    <div class="invoice-pdf-actions">
+                        <a class="button compact" id="invoicePdfExternal" target="_blank" rel="noopener">Abrir en otra pestaña</a>
+                        <form method="dialog"><button class="button compact" type="submit" autofocus>Cerrar</button></form>
+                    </div>
+                </header>
+                <p id="invoicePdfLoading" class="invoice-pdf-loading" role="status" hidden>Cargando PDF…</p>
+                <iframe id="invoicePdfFrame" title="Vista previa del comprobante en PDF"></iframe>
+            </dialog>
         <?php endif; ?>

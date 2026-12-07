@@ -10,6 +10,9 @@ use Throwable;
 
 final class InvoiceRepository
 {
+    public const NOT_CANCELLED = "COALESCE(f.cancelado, 0) = 0
+        AND LOWER(TRIM(COALESCE(f.status, ''))) NOT LIKE 'cancelad%'";
+
     public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
     {
     }
@@ -28,14 +31,18 @@ final class InvoiceRepository
         bool $pendingStampOnly,
         bool $automaticOnly,
         bool $allAuthorizedCompanies = false,
+        bool $includeCancelled = false,
     ): array {
         $where = 'WHERE COALESCE(f.desactivado, 0) = 0';
+        if (!$includeCancelled) {
+            $where .= ' AND ' . self::NOT_CANCELLED;
+        }
         $portal = $allAuthorizedCompanies ? $this->portal?->forAllAuthorizedCompanies() : $this->portal;
         $where .= $portal?->scope('f.nombre', 'f.razon') ?? '';
         if ($pendingStampOnly) {
             $where .= " AND TRIM(COALESCE(f.sello_sat, '')) = ''
-                AND TRIM(COALESCE(f.uuid, '')) = '' AND COALESCE(f.cancelado, 0) = 0
-                AND LOWER(TRIM(COALESCE(f.status, ''))) NOT IN ('timbrado', 'timbrada', 'cancelado', 'cancelada')";
+                AND TRIM(COALESCE(f.uuid, '')) = ''
+                AND LOWER(TRIM(COALESCE(f.status, ''))) NOT IN ('timbrado', 'timbrada')";
         }
         if ($automaticOnly) {
             $where .= ' AND f.usuario_crea IS NULL';
@@ -75,6 +82,39 @@ final class InvoiceRepository
         [$where] = $this->listConditions('', '', '', false, false, allAuthorizedCompanies: true);
         $query = $this->pdo->query('SELECT DISTINCT f.razon FROM facturas f ' . self::catalogJoins() . ' ' . $where);
         return array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    public function invoiceForSatStatus(int $id): ?array
+    {
+        [$where] = $this->listConditions('', '', '', false, false, includeCancelled: true);
+        $query = $this->pdo->prepare("SELECT f.uuid, f.cancelado, f.status,
+            e.rfc AS issuer_rfc, COALESCE(NULLIF(TRIM(cc.rfc), ''), c.rfc) AS receiver_rfc,
+            COALESCE(f.xml_total, f.total_factura, f.total_iva, 0) AS total, f.sello_cfd
+            FROM facturas f " . self::catalogJoins() . ' ' . $where . "
+            AND f.id = :id AND TRIM(COALESCE(f.uuid, '')) <> ''");
+        $query->execute(['id' => $id]);
+        $invoice = $query->fetch();
+        return $invoice === false ? null : $invoice;
+    }
+
+    public function markSatCancellation(int $id, string $uuid): void
+    {
+        $query = $this->pdo->prepare('UPDATE facturas SET cancelado = 1
+            WHERE id = :id AND uuid = :uuid AND COALESCE(desactivado, 0) = 0 AND COALESCE(cancelado, 0) = 0'
+            . ($this->portal?->scope('nombre', 'razon') ?? ''));
+        $query->execute(['id' => $id, 'uuid' => $uuid]);
+    }
+
+    public static function displayStatus(array $invoice): string
+    {
+        $status = mb_strtolower(trim((string) ($invoice['status'] ?? '')), 'UTF-8');
+        return match (true) {
+            (int) ($invoice['cancelado'] ?? 0) !== 0, str_starts_with($status, 'cancelad') => 'Cancelado',
+            trim((string) ($invoice['uuid'] ?? '')) !== '' => 'Timbrado',
+            $status === 'error', trim((string) ($invoice['status_error'] ?? '')) !== '' => 'Error',
+            self::isPendingDocument($invoice) => 'Prefactura',
+            default => 'Pendiente',
+        };
     }
 
     public function countPendingStamp(string $search, string $dateFrom, string $dateTo, bool $automaticOnly = false): int

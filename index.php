@@ -5,7 +5,8 @@ declare(strict_types=1);
 $providerOperation = $_GET['provider_document'] ?? '';
 $providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
 $providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'public-download'], true);
-$jsonRequest = $providerUploadApi || $providerAutomationApi || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
+$jsonRequest = $providerUploadApi || $providerAutomationApi || isset($_GET['invoice_status'])
+    || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
     ini_set('display_errors', '0');
 }
@@ -96,7 +97,8 @@ if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
     $message = $clientPortal->walletId <= 0
         ? 'Tu usuario no tiene una cartera asignada. Solicita la asignación a un administrador.'
         : 'Tu usuario no tiene acceso a esta operación.';
-    if (isset($_GET['data']) || isset($_GET['global_search']) || isset($_GET['invoice_email']) || isset($_GET['complement_email'])) {
+    if (isset($_GET['data']) || isset($_GET['global_search']) || isset($_GET['invoice_email'])
+        || isset($_GET['invoice_status']) || isset($_GET['complement_email'])) {
         header('Content-Type: application/json; charset=UTF-8');
         echo json_encode(['ok' => false, 'message' => $message], JSON_UNESCAPED_UNICODE);
     } else {
@@ -208,6 +210,10 @@ if (isset($_GET['document']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
             'complement_xml' => local_complement_stamp_service()->xmlDocument((int) $documentId),
             default => throw new RuntimeException('Tipo de documento no disponible.'),
         };
+        if ($documentType === 'invoice_pdf') {
+            header('X-Frame-Options: SAMEORIGIN');
+            header("Content-Security-Policy: default-src 'none'; frame-ancestors 'self'");
+        }
         header('Content-Type: ' . (str_ends_with($documentType, '_xml') ? 'application/xml; charset=UTF-8' : 'application/pdf'));
         $download = str_ends_with($documentType, '_xml') || $documentType === 'invoice_pre_pdf';
         header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="' . $document['filename'] . '"');
@@ -223,6 +229,42 @@ if (isset($_GET['document']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
         http_response_code(500);
         header('Content-Type: text/plain; charset=UTF-8');
         echo 'No fue posible generar el documento solicitado.';
+    }
+    exit;
+}
+
+if (($_GET['invoice_status'] ?? '') === '1' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=UTF-8');
+    try {
+        verify_csrf();
+    } catch (RuntimeException) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'message' => 'La sesión venció. Recarga la página.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $invoiceId = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    try {
+        $invoice = $invoiceId ? invoice_repository()->invoiceForSatStatus($invoiceId) : null;
+        if ($invoice === null) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'message' => 'La factura no está disponible en tu cartera y empresa seleccionada.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        session_write_close();
+        $cancelled = App\InvoiceRepository::displayStatus($invoice) === 'Cancelado';
+        $state = 'Cancelado';
+        if (!$cancelled) {
+            $state = (new App\InvoiceSatStatus())->lookup($invoice);
+            $cancelled = preg_match('/^cancelad[oa](?:\s|$)/iu', $state) === 1;
+            if ($cancelled) {
+                invoice_repository()->markSatCancellation($invoiceId, $invoice['uuid']);
+            }
+        }
+        echo json_encode(['ok' => true, 'estado' => $state, 'cancelada' => $cancelled], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    } catch (Throwable $exception) {
+        error_log('Consulta de estado CFDI #' . $invoiceId . ': ' . $exception->getMessage());
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'message' => 'No se pudo comprobar el estado en el SAT.'], JSON_UNESCAPED_UNICODE);
     }
     exit;
 }
@@ -914,6 +956,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/global-search.js"></script>
 <script src="assets/searchable-select.js"></script>
 <script src="assets/portal.js?v=<?= e(filemtime(APP_ROOT . '/assets/portal.js')) ?>"></script>
+<?php if ($invoiceView === 'list'): ?>
+    <script src="assets/invoice-list.js?v=<?= e(filemtime(APP_ROOT . '/assets/invoice-list.js')) ?>"></script>
+<?php endif; ?>
 <?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
 </body>
 </html>
