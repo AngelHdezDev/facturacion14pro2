@@ -291,6 +291,28 @@ final class InvoiceRepository
         return $query->fetchAll();
     }
 
+    public function compatibleIssuerForReceiver(int $clientId, int $receiverId): int
+    {
+        if ($this->portal === null || $receiverId <= 0) {
+            return 0;
+        }
+        $this->portal->assertWallet($clientId);
+        $query = $this->pdo->prepare('SELECT UPPER(TRIM(rfc)) FROM claves_cortas WHERE id = :id AND id_cliente = :client');
+        $query->execute(['id' => $receiverId, 'client' => $clientId]);
+        $rfc = $query->fetchColumn();
+        if (!is_string($rfc) || $rfc === '') {
+            return 0;
+        }
+        foreach ($this->portal->companiesInContext() as $issuer) {
+            $issuerId = (int) $issuer['id'];
+            $allowedRfcs = $this->portal->invoiceReceiverRfcFilter($issuerId);
+            if ($allowedRfcs === null || in_array($rfc, $allowedRfcs, true)) {
+                return $issuerId;
+            }
+        }
+        return 0;
+    }
+
     public function concepts(int $companyId): array
     {
         $this->portal?->assertCompanyInContext($companyId);

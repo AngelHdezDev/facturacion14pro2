@@ -511,8 +511,9 @@ try {
         if (($invoiceView === 'edit') !== ($postAction === 'invoice_update')) {
             throw new RuntimeException('Acción de edición no permitida.');
         }
-        if ($invoiceView === 'provider-upload') {
-            if ($postAction !== 'provider_upload') {
+        $providerFromInvoice = $invoiceView === 'create' && $postAction === 'provider_upload';
+        if ($invoiceView === 'provider-upload' || $providerFromInvoice) {
+            if ($postAction !== 'provider_upload' || !$canIssueFiscalDocuments) {
                 throw new RuntimeException('Acción de proveedor no permitida.');
             }
             $published = publish_provider_document($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
@@ -523,7 +524,13 @@ try {
                 default => 'No se pudo confirmar el envío del documento. El preingreso #' . $published['id'] . ' quedó registrado.',
             };
             flash($registered ? 'success' : 'warning', $message, 'provider-upload');
-            redirect('?invoice=list');
+            $_SESSION['flash']['provider_company_id'] = (int) ($_POST['provider_company_id'] ?? 0);
+            $_SESSION['flash']['provider_receiver_id'] = $published['receiver_id'];
+            $returnQuery = ['invoice' => 'create'];
+            if ($providerFromInvoice && isset($_GET['payment_id'])) {
+                $returnQuery['payment_id'] = (int) $_GET['payment_id'];
+            }
+            redirect($withMovementReturn('?' . http_build_query($returnQuery)));
         }
         if ($movementPaymentId !== null) {
             $validMovementAction = match (true) {
@@ -693,7 +700,12 @@ try {
         }
     }
 } catch (RuntimeException $exception) {
-    flash('error', $exception->getMessage(), $invoiceView === 'provider-upload' ? 'provider-upload' : null);
+    $providerError = $invoiceView === 'provider-upload'
+        || ($invoiceView === 'create' && ($_POST['action'] ?? '') === 'provider_upload');
+    flash('error', $exception->getMessage(), $providerError ? 'provider-upload' : null);
+    if ($providerError && $invoiceView === 'create') {
+        $_SESSION['flash']['provider_company_id'] = (int) ($_POST['provider_company_id'] ?? 0);
+    }
     $route = $complementModule ? 'complement' : 'invoice';
     $view = $complementModule ? $complementView : $invoiceView;
     $query = [$route => $view ?: 'list'];
@@ -796,7 +808,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <?php if ($companyModule): ?>
                 <a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Volver a Facturas</a>
             <?php elseif ($invoiceView === 'provider-upload'): ?>
-                <a class="button" href="?invoice=list">Volver a Facturas</a>
+                <a class="button" href="?invoice=create">Volver a crear factura</a>
             <?php else: ?>
                 <?php $showInvoiceFromMovement = $invoiceView === 'list' && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
@@ -809,7 +821,6 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <?php endif; ?>
                 <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?invoice=create">+ Nueva factura</a>
-                    <a class="button primary" href="?invoice=provider-upload">+ Agregar proveedor</a>
                 <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
                 <?php endif; ?>

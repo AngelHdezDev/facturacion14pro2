@@ -1170,6 +1170,10 @@ textarea:focus {
     color: var(--color-primary-dark);
 }
 
+#importInvoiceCapture[hidden] {
+    display: none;
+}
+
 #addInvoiceConcept svg,
 #importInvoiceCapture svg,
 .invoice-concept-close svg {
@@ -4570,6 +4574,25 @@ tbody tr:hover {
     width: min(100%, 600px);
     margin-inline: auto;
     padding: clamp(18px, 4vw, 32px);
+}
+
+.provider-upload-dialog {
+    width: min(560px, calc(100% - 32px));
+    max-height: calc(100dvh - 32px);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-panel);
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+
+.provider-upload-dialog .provider-upload-panel {
+    width: 100%;
+    margin: 0;
+}
+
+.provider-upload-dialog::backdrop {
+    background: rgb(0 0 0 / 55%);
 }
 
 .provider-upload-heading h2 {

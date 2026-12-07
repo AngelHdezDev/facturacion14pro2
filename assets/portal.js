@@ -426,6 +426,50 @@
     const invoiceLines = document.getElementById('invoiceLines');
     const invoiceForm = document.getElementById('invoiceForm');
     const invoiceDraft = invoiceForm?.dataset.invoiceDraft ? JSON.parse(invoiceForm.dataset.invoiceDraft) : null;
+    const registeredProviderReceiver = invoiceForm?.dataset.providerReceiver || '';
+    let preferredProviderReceiver = registeredProviderReceiver;
+    const providerDialog = document.getElementById('invoiceProviderDialog');
+    const providerDraftKey = 's14-provider-return-invoice';
+    let providerDraft = null;
+    if (invoiceForm?.hasAttribute('data-provider-return')) {
+        try {
+            providerDraft = JSON.parse(sessionStorage.getItem(providerDraftKey) || 'null');
+            sessionStorage.removeItem(providerDraftKey);
+        } catch {
+            // La factura se puede abrir aunque el navegador bloquee el almacenamiento de sesión.
+        }
+    }
+    if (providerDialog && typeof providerDialog.showModal === 'function') {
+        document.getElementById('openInvoiceProvider')?.addEventListener('click', (event) => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            providerDialog.showModal();
+        });
+        providerDialog.querySelector('[data-provider-dialog-close]')?.addEventListener('click', () => providerDialog.close());
+        const uploadForm = providerDialog.querySelector('form');
+        uploadForm?.addEventListener('submit', () => {
+            uploadForm.elements.namedItem('provider_company_id').value = invoiceCompany.value;
+            const data = new FormData(invoiceForm);
+            const fields = ['tipo_factura', 'method_id', 'form_id', 'use_id', 'currency_id', 'voucher_type', 'status_payment', 'retention', 'receiver_id', 'payment_id'];
+            const draft = Object.fromEntries(fields.map((field) => [field, data.get(field)]));
+            const quantities = data.getAll('quantity[]');
+            const prices = data.getAll('unit_price[]');
+            const descriptions = data.getAll('description[]');
+            const rates = data.getAll('tax_rate[]');
+            draft.details = data.getAll('concept_id[]').map((concept_id, index) => ({
+                concept_id, quantity: quantities[index], price: prices[index], description: descriptions[index], tax: rates[index],
+            }));
+            try {
+                sessionStorage.setItem(providerDraftKey, JSON.stringify(draft));
+            } catch {
+                // El documento puede enviarse sin almacenamiento de sesión.
+            }
+            const status = uploadForm.querySelector('[data-provider-saving]');
+            if (status) status.hidden = false;
+            const submit = uploadForm.querySelector('button[type="submit"]');
+            if (submit) submit.disabled = true;
+        });
+    }
     const addInvoiceConcept = document.getElementById('addInvoiceConcept');
     const invoiceConceptModal = document.getElementById('invoiceConceptModal');
     const invoiceConceptClose = document.getElementById('invoiceConceptClose');
@@ -827,8 +871,17 @@
                 select.options[0].textContent = isInvoiceReceiver
                     ? 'No hay claves cortas permitidas para esta empresa emisora'
                     : 'No hay opciones disponibles';
-            } else if (isInvoiceReceiver && !invoiceDraft && result.data.length === 1) {
-                select.value = String(result.data[0].id);
+            } else if (isInvoiceReceiver) {
+                if (preferredProviderReceiver) {
+                    if (result.data.some((receiver) => String(receiver.id) === preferredProviderReceiver)) {
+                        select.value = preferredProviderReceiver;
+                        preferredProviderReceiver = '';
+                    } else {
+                        select.options[0].textContent = 'El proveedor agregado no está disponible con esta emisora';
+                    }
+                } else if (!invoiceDraft && !providerDraft && result.data.length === 1) {
+                    select.value = String(result.data[0].id);
+                }
             }
             if (isInvoiceReceiver) select.dispatchEvent(new Event('change', {bubbles: true}));
         } catch (error) {
@@ -864,31 +917,35 @@
         recalculateInvoice();
     });
 
-    if (invoiceDraft) {
-        invoiceTypeSwitch.checked = invoiceDraft.tipo_factura === 'completa';
-        invoiceMethod.value = String(invoiceDraft.method_id ?? '');
-        invoicePaymentForm.value = String(invoiceDraft.form_id ?? '');
-        invoiceUse.value = String(invoiceDraft.use_id ?? '');
-        invoiceCurrency.value = String(invoiceDraft.currency_id ?? '');
-        invoiceVoucherType.value = invoiceDraft.voucher_type || 'I';
-        invoicePaymentStatus.value = invoiceDraft.status_payment || 'Pagado';
-        invoiceRetention.value = invoiceDraft.retention === 'Si' ? 'Si' : 'No';
+    const invoiceFormState = invoiceDraft || providerDraft;
+    if (invoiceFormState) {
+        invoiceTypeSwitch.checked = invoiceFormState.tipo_factura === 'completa';
+        invoiceMethod.value = String(invoiceFormState.method_id ?? '');
+        invoicePaymentForm.value = String(invoiceFormState.form_id ?? '');
+        invoiceUse.value = String(invoiceFormState.use_id ?? '');
+        invoiceCurrency.value = String(invoiceFormState.currency_id ?? '');
+        invoiceVoucherType.value = invoiceFormState.voucher_type || 'I';
+        invoicePaymentStatus.value = invoiceFormState.status_payment || 'Pagado';
+        invoiceRetention.value = invoiceFormState.retention === 'Si' ? 'Si' : 'No';
+        if (invoiceManualPayment && providerDraft) invoiceManualPayment.value = providerDraft.payment_id ?? '';
     }
     if (invoiceForm && invoiceClient?.value) {
         const loadingReceivers = loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
         const loadingConcepts = loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept);
-        if (invoiceDraft) {
+        if (invoiceFormState) {
             Promise.all([loadingReceivers, loadingConcepts]).then(() => {
-                if (invoiceReceiver.disabled || invoiceConcept.disabled) return;
-                invoiceReceiver.value = String(invoiceDraft.receiver_id ?? '');
-                invoiceReceiver.dispatchEvent(new Event('change', {bubbles: true}));
+                if (invoiceDraft && (invoiceReceiver.disabled || invoiceConcept.disabled)) return;
+                if (!registeredProviderReceiver && !invoiceReceiver.disabled) {
+                    invoiceReceiver.value = String(invoiceFormState.receiver_id ?? '');
+                    invoiceReceiver.dispatchEvent(new Event('change', {bubbles: true}));
+                }
                 const options = new Map(Array.from(invoiceConcept.options, (option) => [option.value, option]));
-                if (invoiceDraft.details.some((detail) => !options.has(String(detail.concept_id)))) {
-                    showToast('Esta prefactura contiene un concepto que ya no está en el catálogo de la emisora.', 'error');
+                if (invoiceFormState.details.some((detail) => !options.has(String(detail.concept_id)))) {
+                    showToast('Hay conceptos de la captura que no están disponibles para esta emisora.', 'error');
                     return;
                 }
-                if (invoiceDraft.details.length) invoiceLines.querySelector('.invoice-empty')?.remove();
-                for (const detail of invoiceDraft.details) {
+                if (invoiceFormState.details.length) invoiceLines.querySelector('.invoice-empty')?.remove();
+                for (const detail of invoiceFormState.details) {
                     const row = document.createElement('tr');
                     invoiceLines.appendChild(row);
                     renderInvoiceLine(row, options.get(String(detail.concept_id)), detail);

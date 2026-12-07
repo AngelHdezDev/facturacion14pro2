@@ -10,6 +10,7 @@ use RuntimeException;
 final class ClientPortalAccess
 {
     private ?array $companies = null;
+    private ?array $invoiceReceiverCompanies = null;
     private ?array $movementCompany = null;
 
     public function __construct(
@@ -141,12 +142,15 @@ final class ClientPortalAccess
     public function invoiceReceiverRfcFilter(int $issuerId): ?array
     {
         $this->assertCompanyInContext($issuerId);
-        $query = $this->pdo->prepare("SELECT DISTINCT e.id, UPPER(TRIM(COALESCE(e.rfc, ''))) AS rfc, ce.tipo_rel
-            FROM cliente_empresa ce
-            INNER JOIN empresas e ON e.id = ce.id_empresa
-            WHERE ce.id_usuario = :user AND ce.tipo_rel IN (1, 2)");
-        $query->execute(['user' => $this->userId]);
-        $companies = $query->fetchAll();
+        if ($this->invoiceReceiverCompanies === null) {
+            $query = $this->pdo->prepare("SELECT DISTINCT e.id, UPPER(TRIM(COALESCE(e.rfc, ''))) AS rfc, ce.tipo_rel
+                FROM cliente_empresa ce
+                INNER JOIN empresas e ON e.id = ce.id_empresa
+                WHERE ce.id_usuario = :user AND ce.tipo_rel IN (1, 2)");
+            $query->execute(['user' => $this->userId]);
+            $this->invoiceReceiverCompanies = $query->fetchAll();
+        }
+        $companies = $this->invoiceReceiverCompanies;
         foreach ($companies as $company) {
             if ((int) $company['id'] === $issuerId && (int) $company['tipo_rel'] === 1) {
                 return null;

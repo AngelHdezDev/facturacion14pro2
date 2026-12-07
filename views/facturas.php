@@ -1,38 +1,42 @@
         <?php if ($invoiceView === 'provider-upload'): ?>
             <section class="panel provider-upload-panel" aria-labelledby="provider-document-title">
-                <header class="provider-upload-heading">
-                    <h2 id="provider-document-title">Documento del proveedor</h2>
-                    <p id="provider-document-help">PDF, JPG o PNG · Máximo 10 MB</p>
-                </header>
-                <form class="provider-upload-form" method="post" action="?invoice=provider-upload" enctype="multipart/form-data">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="provider_upload">
-                    <label class="field provider-upload-field">
-                        <span>Archivo</span>
-                        <input type="file" name="provider_document" accept="application/pdf,image/jpeg,image/png" aria-describedby="provider-document-help" required>
-                    </label>
-                    <div class="provider-upload-actions">
-                        <button type="submit" class="button primary">Guardar documento</button>
-                    </div>
-                </form>
+                <?php
+                $providerFormAction = '?invoice=provider-upload';
+                $providerInDialog = false;
+                require __DIR__ . '/provider-upload-form.php';
+                ?>
             </section>
         <?php elseif (in_array($invoiceView, ['create', 'edit'], true)): ?>
             <?php
             $isEditingInvoice = $invoiceDraft !== null;
             $invoiceData = invoice_repository()->formData();
-            $invoiceInitialCompanyId = (int) ($invoiceDraft['company_id'] ?? $invoicePaymentPrefill['company_id'] ?? 0);
+            $invoiceReturningFromProvider = !$isEditingInvoice && ($flash['context'] ?? '') === 'provider-upload';
+            $invoiceProviderReceiverId = $invoiceReturningFromProvider ? (int) ($flash['provider_receiver_id'] ?? 0) : 0;
+            $invoiceInitialCompanyId = (int) ($invoiceDraft['company_id'] ?? $invoicePaymentPrefill['company_id']
+                ?? ($invoiceReturningFromProvider ? ($flash['provider_company_id'] ?? 0) : 0));
             $invoiceInitialClientId = (int) ($invoicePaymentPrefill['client_id'] ?? $clientPortal->walletId);
             $invoiceOnlyWallet = count($invoiceData['clients']) === 1 ? $invoiceData['clients'][0] : null;
-            if (!$clientPortal->canIssue($invoiceInitialCompanyId)) {
-                $invoiceInitialCompanyId = !$invoicePaymentPrefill && count($invoiceData['companies']) === 1 ? (int) $invoiceData['companies'][0]['id'] : 0;
+            if (!in_array($invoiceInitialCompanyId, array_map('intval', array_column($invoiceData['companies'], 'id')), true)) {
+                $invoiceInitialCompanyId = 0;
+            }
+            if ($invoiceInitialCompanyId === 0 && !$invoicePaymentPrefill) {
+                $invoiceInitialCompanyId = invoice_repository()->compatibleIssuerForReceiver($invoiceInitialClientId, $invoiceProviderReceiverId);
+                if ($invoiceInitialCompanyId === 0 && count($invoiceData['companies']) === 1) {
+                    $invoiceInitialCompanyId = (int) $invoiceData['companies'][0]['id'];
+                }
             }
             ?>
             <?php if ($isEditingInvoice): ?>
                 <section class="report-intro"><p>Prefactura <?= e($invoiceDraft['serie'] . '-' . $invoiceDraft['folio']) ?> · Pendiente de timbrado</p><a class="button" href="?document=invoice_pre_pdf&amp;id=<?= e($invoiceDraft['id']) ?>">Descargar PDF</a></section>
             <?php else: ?>
-                <section class="report-intro"><p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p><span class="operation-badge">Guardado transaccional</span></section>
+                <section class="report-intro">
+                    <p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p>
+                    <a class="button primary" href="?invoice=provider-upload" id="openInvoiceProvider">+ Agregar proveedor</a>
+                </section>
             <?php endif; ?>
-            <form method="post" id="invoiceForm" data-confirm="<?= $isEditingInvoice ? '¿Guardar los cambios de la prefactura?' : '¿Guardar esta factura y todos sus conceptos?' ?>" data-confirm-title="Confirmar factura"<?= $isEditingInvoice ? ' data-invoice-draft="' . e(json_encode(App\PortalText::repairValues($invoiceDraft), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)) . '"' : '' ?>>
+            <form method="post" id="invoiceForm" data-confirm="<?= $isEditingInvoice ? '¿Guardar los cambios de la prefactura?' : '¿Guardar esta factura y todos sus conceptos?' ?>" data-confirm-title="Confirmar factura"<?= $isEditingInvoice ? ' data-invoice-draft="' . e(json_encode(App\PortalText::repairValues($invoiceDraft), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)) . '"' : '' ?>
+                  <?= $invoiceReturningFromProvider ? 'data-provider-return' : '' ?>
+                  <?php if ($invoiceProviderReceiverId > 0): ?> data-provider-receiver="<?= $invoiceProviderReceiverId ?>"<?php endif; ?>>
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="<?= $isEditingInvoice ? 'invoice_update' : 'invoice_create' ?>">
                 <?php if ($isEditingInvoice): ?>
                     <input type="hidden" name="revision" value="<?= e($invoiceDraft['revision']) ?>">
@@ -66,7 +70,7 @@
                     <?php if ($invoicePaymentPrefill): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($invoicePaymentPrefill['id']) ?> · <?= e(report_value($invoicePaymentPrefill['amount'], 'money')) ?></strong><p>Selecciona una empresa emisora autorizada para tu usuario.</p></div></div><?php endif; ?>
                 </section>
                 <section class="panel invoice-concepts-panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Partidas</p><h2>Conceptos de factura</h2><p class="panel-copy">Aquí se muestra el resumen. La configuración de cada partida se realiza en una ventana independiente.</p></div><div class="panel-actions"><button type="button" class="button" id="importInvoiceCapture" aria-haspopup="dialog" aria-controls="invoiceImportModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Importar captura</span></button><button type="button" class="button primary" id="addInvoiceConcept" aria-haspopup="dialog" aria-controls="invoiceConceptModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar concepto</span></button></div></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Partidas</p><h2>Conceptos de factura</h2><p class="panel-copy">Aquí se muestra el resumen. La configuración de cada partida se realiza en una ventana independiente.</p></div><div class="panel-actions"><button type="button" class="button" id="importInvoiceCapture" aria-haspopup="dialog" aria-controls="invoiceImportModal" disabled hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Importar captura</span></button><button type="button" class="button primary" id="addInvoiceConcept" aria-haspopup="dialog" aria-controls="invoiceConceptModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar concepto</span></button></div></div>
                     <div class="table-wrap"><table class="invoice-lines"><thead><tr><th>Concepto / descripción</th><th>Cantidad</th><th>P/U con IVA</th><th>IVA</th><th>Total</th><th>Acciones</th></tr></thead><tbody id="invoiceLines"><tr class="invoice-empty"><td colspan="6" class="empty">Selecciona una empresa y agrega al menos un concepto.</td></tr></tbody></table></div>
                     <div class="invoice-summary"><div><span>Subtotal</span><strong id="invoiceSubtotal">$0.00</strong></div><div><span>IVA trasladado</span><strong id="invoiceTax">$0.00</strong></div><div data-invoice-advanced hidden><span>Retención IVA 4%</span><strong id="invoiceRetainedTax">$0.00</strong></div><div><span>Total</span><strong id="invoiceTotal">$0.00</strong></div>
                         <?php if ($isEditingInvoice): ?>
@@ -78,6 +82,18 @@
                     </div>
                 </section>
             </form>
+            <?php if (!$isEditingInvoice): ?>
+                <dialog id="invoiceProviderDialog" class="provider-upload-dialog" aria-labelledby="provider-document-title">
+                    <div class="panel provider-upload-panel">
+                        <?php
+                        $providerFormAction = $withMovementReturn('?invoice=create' . ($invoicePaymentPrefill
+                            ? '&payment_id=' . (int) $invoicePaymentPrefill['id'] : ''));
+                        $providerInDialog = true;
+                        require __DIR__ . '/provider-upload-form.php';
+                        ?>
+                    </div>
+                </dialog>
+            <?php endif; ?>
                 <div class="glass-modal-backdrop invoice-concept-modal" id="invoiceConceptModal" hidden>
                     <section class="glass-modal invoice-concept-dialog" role="dialog" aria-modal="true" aria-labelledby="invoiceConceptTitle" aria-describedby="invoiceConceptHelp">
                         <header class="invoice-concept-modal-header">
