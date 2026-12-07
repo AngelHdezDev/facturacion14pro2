@@ -10,8 +10,6 @@ use Throwable;
 
 final class InvoiceRepository
 {
-    private const PENDING_STAMP_START_DATE = '2026-11-01';
-
     public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
     {
     }
@@ -30,15 +28,12 @@ final class InvoiceRepository
         bool $pendingStampOnly,
         bool $automaticOnly
     ): array {
-        $where = 'WHERE f.razon <> 132 AND COALESCE(f.desactivado, 0) = 0';
+        $where = 'WHERE COALESCE(f.desactivado, 0) = 0';
         $where .= $this->portal?->scope('f.nombre', 'f.razon') ?? '';
         if ($pendingStampOnly) {
             $where .= " AND TRIM(COALESCE(f.sello_sat, '')) = ''
                 AND TRIM(COALESCE(f.uuid, '')) = '' AND COALESCE(f.cancelado, 0) = 0
                 AND LOWER(TRIM(COALESCE(f.status, ''))) NOT IN ('timbrado', 'timbrada', 'cancelado', 'cancelada')";
-            if ($dateFrom < self::PENDING_STAMP_START_DATE) {
-                $dateFrom = self::PENDING_STAMP_START_DATE;
-            }
         }
         if ($automaticOnly) {
             $where .= ' AND f.usuario_crea IS NULL';
