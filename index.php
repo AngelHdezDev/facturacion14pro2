@@ -468,11 +468,10 @@ try {
             $registered = $published['receiver_id'] !== null;
             $message = match (true) {
                 $registered => 'La clave corta del proveedor ya está disponible en tu cartera.',
-                $published['webhook_notified'] => 'El documento fue recibido. El registro de la clave corta sigue pendiente de confirmar.',
+                $published['webhook_notified'] => 'La solicitud se envió correctamente. El sistema aún no ha confirmado el registro de la clave corta.',
                 default => 'No se pudo confirmar el envío del documento. El preingreso #' . $published['id'] . ' quedó registrado.',
             };
             flash($registered ? 'success' : 'warning', $message, 'provider-upload');
-            $_SESSION['flash']['document_url'] = $published['url'];
             redirect('?invoice=list');
         }
         if ($movementPaymentId !== null) {
@@ -801,12 +800,6 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <div role="<?= $providerUploadSucceeded ? 'status' : 'alert' ?>">
                 <strong><?= e($providerNoticeTitle) ?></strong>
                 <p><?= e($flash['message']) ?></p>
-                <?php if (isset($flash['document_url'])): ?>
-                    <label class="field provider-document-url">
-                        <span>URL pública</span>
-                        <input type="url" readonly value="<?= e($flash['document_url']) ?>">
-                    </label>
-                <?php endif; ?>
             </div>
             <button type="button" class="provider-notice-close" data-provider-notice-close aria-label="Cerrar aviso">×</button>
         </div>
