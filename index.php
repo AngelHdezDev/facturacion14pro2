@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 $providerOperation = $_GET['provider_document'] ?? '';
 $providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
-$providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'analyze-file'], true);
+$providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'public-download'], true);
 $jsonRequest = $providerUploadApi || $providerAutomationApi || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
     ini_set('display_errors', '0');
@@ -58,15 +58,12 @@ if ($providerUploadApi) {
         exit;
     }
     try {
-        $intake = provider_intake_service()->register($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
+        $published = publish_provider_document($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
         http_response_code(201);
         echo json_encode([
             'ok' => true,
-            'path' => $intake['path'],
-            'preingreso_id' => $intake['id'],
-            'procesado' => $intake['receiver_id'] !== null,
-            'clave_corta_id' => $intake['receiver_id'],
-            'analisis_error' => $intake['analysis_error'],
+            'path' => $published['path'],
+            'url' => $published['url'],
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     } catch (UnexpectedValueException $exception) {
         http_response_code(422);
@@ -464,17 +461,10 @@ try {
             if ($postAction !== 'provider_upload') {
                 throw new RuntimeException('Acción de proveedor no permitida.');
             }
-            $upload = $_FILES['provider_document'] ?? [];
-            $intake = provider_intake_service()->register($upload, $clientPortal->walletId, current_operator_id());
-            if ($intake['receiver_id'] === null) {
-                flash('warning', 'Preingreso #' . $intake['id'] . '. ' . $intake['analysis_error'], 'provider-upload');
-                redirect('?invoice=list');
-            }
-            $originalName = basename(str_replace('\\', '/', (string) ($upload['name'] ?? '')));
-            $message = $originalName === ''
-                ? 'La clave corta está disponible en tu cartera.'
-                : 'La clave corta de «' . mb_strimwidth($originalName, 0, 150, '…', 'UTF-8') . '» está disponible en tu cartera.';
-            flash('success', $message, 'provider-upload');
+            $published = publish_provider_document($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
+            flash('success', 'El enlace dura ' . App\ProviderDocumentLink::VALID_MINUTES
+                . ' minutos. El archivo se elimina al completar la descarga.', 'provider-upload');
+            $_SESSION['flash']['document_url'] = $published['url'];
             redirect('?invoice=list');
         }
         if ($movementPaymentId !== null) {
@@ -792,17 +782,19 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <?php if (($flash['context'] ?? null) === 'provider-upload'): ?>
         <?php
         $providerUploadSucceeded = $flash['type'] === 'success';
-        $providerNoticeTitle = match ($flash['type']) {
-            'success' => 'Documento de proveedor procesado',
-            'warning' => 'Documento guardado con análisis pendiente',
-            default => 'No se pudo subir el documento',
-        };
+        $providerNoticeTitle = $providerUploadSucceeded ? 'Documento disponible para descargar' : 'No se pudo subir el documento';
         ?>
         <div class="provider-upload-notice <?= $providerUploadSucceeded ? 'is-success' : 'is-error' ?>">
             <span class="toast-icon" aria-hidden="true"><?= $providerUploadSucceeded ? '✓' : '!' ?></span>
             <div role="<?= $providerUploadSucceeded ? 'status' : 'alert' ?>">
                 <strong><?= e($providerNoticeTitle) ?></strong>
                 <p><?= e($flash['message']) ?></p>
+                <?php if (isset($flash['document_url'])): ?>
+                    <label class="field provider-document-url">
+                        <span>URL pública</span>
+                        <input type="url" readonly value="<?= e($flash['document_url']) ?>">
+                    </label>
+                <?php endif; ?>
             </div>
             <button type="button" class="provider-notice-close" data-provider-notice-close aria-label="Cerrar aviso">×</button>
         </div>

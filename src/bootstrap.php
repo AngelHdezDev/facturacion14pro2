@@ -105,9 +105,21 @@ function provider_document_link(): App\ProviderDocumentLink
     );
 }
 
-function provider_intake_service(): App\ProviderIntakeService
+/** @return array{path: string, url: string} */
+function publish_provider_document(array $upload, int $walletId, int $operatorId): array
 {
-    return new App\ProviderIntakeService(db(), provider_document_storage(), provider_document_link(), new App\ProviderDocumentAnalyzer());
+    $storage = provider_document_storage();
+    $path = $storage->store($upload, $walletId, $operatorId);
+    try {
+        return ['path' => $path, 'url' => provider_document_link()->create($path)];
+    } catch (RuntimeException $exception) {
+        try {
+            $storage->delete($path);
+        } catch (Throwable $cleanupError) {
+            error_log('Limpieza de documento de proveedor: ' . $cleanupError->getMessage());
+        }
+        throw $exception;
+    }
 }
 
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));

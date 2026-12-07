@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace App;
 
+use RuntimeException;
+
 final class ProviderDocumentLink
 {
+    public const VALID_MINUTES = 10;
+
     public function __construct(
         private readonly string $baseUrl,
         private readonly string $key,
@@ -17,14 +21,14 @@ final class ProviderDocumentLink
         $base = parse_url($this->baseUrl);
         if (($base['scheme'] ?? '') !== 'https' || empty($base['host'])
             || array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($base))) {
-            throw new ProviderAnalysisException('El portal no tiene configurada una URL HTTPS pública para entregar el archivo a n8n.');
+            throw new RuntimeException('El portal necesita una URL HTTPS pública para compartir el archivo.');
         }
         if ($this->key === '') {
-            throw new ProviderAnalysisException('El portal no pudo firmar el enlace de descarga. Falta configurar APP_KEY.');
+            throw new RuntimeException('El portal no pudo firmar el enlace de descarga. Falta configurar APP_KEY.');
         }
-        $expires = time() + 600;
+        $expires = time() + self::VALID_MINUTES * 60;
         return rtrim($this->baseUrl, '/') . '/index.php?' . http_build_query([
-            'provider_document' => 'analyze-file',
+            'provider_document' => 'public-download',
             'path' => $path,
             'expires' => $expires,
             'signature' => $this->sign($path, $expires),
@@ -40,6 +44,6 @@ final class ProviderDocumentLink
 
     private function sign(string $path, int $expires): string
     {
-        return hash_hmac('sha256', "provider-document:{$expires}:{$path}", $this->key);
+        return hash_hmac('sha256', "provider-public-download:{$expires}:{$path}", $this->key);
     }
 }

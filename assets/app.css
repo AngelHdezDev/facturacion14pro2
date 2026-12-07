@@ -4569,6 +4569,14 @@ tbody tr:hover {
     overflow-wrap: anywhere;
 }
 
+.provider-document-url {
+    margin-top: 10px;
+}
+
+.provider-document-url input {
+    width: 100%;
+}
+
 .provider-notice-close {
     min-width: 36px;
     min-height: 36px;

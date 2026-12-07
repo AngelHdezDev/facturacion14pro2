@@ -20,19 +20,13 @@ El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/factur
 
 Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incluye el archivo en `provider_document` y el token del formulario en `csrf_token`, junto con la cookie de sesión del portal. Se admiten PDF, JPG y PNG de hasta 10 MB.
 
-Cada carga agrega un registro a `preingreso_provedores` con `id_cartera`, `ruta_relativa` y `procesado = 0`. El usuario se guarda en `id_usuario` o, si esa columna no existe, en `id_usario` para la variante de producción. Los archivos permanecen en `storage/10.io/csftemp/`.
+La carga guarda el archivo en `storage/10.io/csftemp/` y responde con HTTP `201` y los campos `ok`, `path` y `url`. El formulario del portal muestra la misma URL al terminar.
 
-Al guardar, el portal llama por HTTPS a `POST /webhook/analizar-documento` en `n8n.srv924237.hstgr.cloud`. Envía `url` e `id_cliente` en `multipart/form-data`. La URL firmada dura diez minutos y permite descargar un solo documento sin sesión. Usa la URL HTTPS pública de `APP_URL` o configura `FACTURACION_PROVIDER_PUBLIC_URL` si n8n debe usar una dirección distinta que sirva el mismo portal.
+La URL firmada dura diez minutos. Se puede consultar con `HEAD` y abrir con `GET` sin sesión. El servidor elimina el archivo tras completar la descarga. Configura la dirección HTTPS pública en `APP_URL` o en `FACTURACION_PROVIDER_PUBLIC_URL` si se usa una dirección distinta para compartir archivos.
 
-El webhook debe responder con un objeto JSON (o una lista con un objeto) con los nombres de las columnas de `claves_cortas`. Se requieren `clave_corta`, `razon_social` y `rfc`. El servidor asigna `id_cliente` y `usuario_crea` desde la sesión. Solo marca `procesado = 1` al registrar o confirmar la clave corta en esa cartera. Una clave existente con el mismo RFC se reutiliza.
+### Acceso con token
 
-La API responde con HTTP `201` y JSON con `ok: true`, `preingreso_id`, `path`, `procesado` y `clave_corta_id`. Si el archivo se guardó y el análisis falló, `procesado` es `false`, `clave_corta_id` es `null` y `analisis_error` describe el problema. El log de PHP registra la referencia como «Análisis de proveedor #». Los errores de carga devuelven `ok: false` y `message`.
+Configura `FACTURACION_PROVIDER_API_TOKEN` con un secreto aleatorio de al menos 32 caracteres. En ambas operaciones envía el token en la cabecera `Authorization: Bearer <token>` y el campo `path` como parámetro de consulta.
 
-### Descargar y eliminar desde n8n
-
-Configura `FACTURACION_PROVIDER_API_TOKEN` en el servidor con un secreto aleatorio de al menos 32 caracteres. En n8n, guárdalo como credencial y envíalo en la cabecera `Authorization: Bearer <token>`. Estas dos operaciones no usan la sesión del portal.
-
-- **Descargar:** `GET index.php?provider_document=download`. Devuelve el archivo adjunto.
-- **Eliminar:** `DELETE index.php?provider_document=delete`. Devuelve HTTP `200` y JSON con `ok: true` y `path`. Si el archivo ya no existe, devuelve `404`.
-
-En ambos casos, envía el campo `ruta_relativa` del registro o el `path` devuelto por la carga como parámetro de consulta `path`. Deja que el nodo HTTP Request de n8n codifique el parámetro. El token permite operar sobre los archivos de `csftemp`. El borrado del archivo conserva el registro de preingreso.
+- **Descargar** mediante `GET index.php?provider_document=download`. Esta operación conserva el archivo.
+- **Eliminar** mediante `DELETE index.php?provider_document=delete`. Sirve también para retirar un documento cuyo enlace venció antes de usarse.
