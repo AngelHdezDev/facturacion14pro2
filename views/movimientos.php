@@ -126,6 +126,7 @@
         ];
         $movementCurrentQuery = $movementPaginationQuery + ['page' => $movementResult['page']];
         $movementReturnQuery = http_build_query($movementCurrentQuery);
+        $movementMonthStart = date('Y-m-01');
         $captureMovementId = $movementKey === 'asignados' ? filter_var($_GET['capture_movement'] ?? null, FILTER_VALIDATE_INT) : false;
         $bankCapture = $captureMovementId > 0 ? movement_repository()->bankCaptureForMovement($captureMovementId) : null;
         $movementPageNumbers = [];
@@ -289,7 +290,14 @@
                             && (int) ($row['company_id'] ?? 0) > 0
                             && !$hasStoredMovementDocument
                             && $matchedMovementInvoiceId <= 0; ?>
-                        <?php $canCreateMovementInvoice = $canIssueForMovement
+                        <?php
+                        $movementBankDate = substr(trim((string) ($row['fecha_banco'] ?? '')), 0, 10);
+                        $bankDate = DateTimeImmutable::createFromFormat('!Y-m-d', $movementBankDate);
+                        $movementFromPriorMonth = $movementKey === 'asignados'
+                            && $bankDate !== false && $bankDate->format('Y-m-d') === $movementBankDate
+                            && $movementBankDate < $movementMonthStart;
+                        $canCreateMovementInvoice = $canIssueForMovement
+                            && !$movementFromPriorMonth
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
                             && (int) ($row['client_id'] ?? 0) > 0
