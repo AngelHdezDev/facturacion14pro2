@@ -412,9 +412,9 @@ final class InvoiceRepository
         return $complement === false ? null : $complement;
     }
 
-    public function create(array $input, int $operatorId, ?int $movementCompanyId = null): int
+    public function create(array $input, int $operatorId, ?int $movementCompanyId = null, ?int $movementPaymentId = null): int
     {
-        return $this->save($input, $operatorId, $movementCompanyId);
+        return $this->save($input, $operatorId, $movementCompanyId, movementPaymentId: $movementPaymentId);
     }
 
     public static function isPendingDocument(array $invoice): bool
@@ -500,7 +500,7 @@ final class InvoiceRepository
         });
     }
 
-    private function save(array $input, int $operatorId, ?int $movementCompanyId, ?int $draftId = null): int
+    private function save(array $input, int $operatorId, ?int $movementCompanyId, ?int $draftId = null, ?int $movementPaymentId = null): int
     {
         $companyId = (int) ($input['company_id'] ?? 0);
         $clientId = (int) ($input['client_id'] ?? 0);
@@ -527,8 +527,13 @@ final class InvoiceRepository
             $statusPayment = 'Pagado';
             $voucherType = 'I';
             $retention = 'No';
-        } elseif ($draftId === null && $this->catalogCodeById('metodos_pago', 'clave', $methodId) === 'PUE') {
+        } elseif ($this->catalogCodeById('metodos_pago', 'clave', $methodId) === 'PPD') {
             $formId = $this->catalogIdByCode('formas_pago', 'clave', '99');
+            $paymentId = 0;
+            $movementPaymentId = null;
+        }
+        if ($movementPaymentId !== null && $paymentId !== $movementPaymentId) {
+            throw new RuntimeException('La acción debe corresponder al depósito seleccionado.');
         }
         if (!in_array($statusPayment, ['Pagado', 'No Pagado'], true) || !in_array($voucherType, ['I', 'E', 'T', 'N', 'P'], true) || !in_array($retention, ['No', 'Si'], true)) {
             throw new RuntimeException('La configuración fiscal contiene valores no permitidos.');

@@ -572,8 +572,7 @@ try {
         }
         if ($movementPaymentId !== null) {
             $validMovementAction = match (true) {
-                $invoiceView === 'create' => $postAction === 'invoice_create'
-                    && (int) ($_POST['payment_id'] ?? 0) === $movementPaymentId,
+                $invoiceView === 'create' => $postAction === 'invoice_create',
                 $invoiceView === 'list' => $postAction === 'invoice_stamp'
                     && (int) ($_POST['id'] ?? 0) === $movementDocumentId,
                 $complementView === 'create' => $postAction === 'complement_create'
@@ -679,7 +678,7 @@ try {
                         $invoiceId = (int) $id;
                         $savedRevision = invoice_repository()->updatePending($invoiceId, $_POST);
                     } else {
-                        $invoiceId = invoice_repository()->create($_POST, $operatorId, $movementCompanyId);
+                        $invoiceId = invoice_repository()->create($_POST, $operatorId, $movementCompanyId, $movementPaymentId);
                     }
                     if (!$stampOnSave) {
                         flash('success', $isEditingInvoice

@@ -501,9 +501,13 @@
     const invoiceTypeHint = document.getElementById('invoiceTypeHint');
     const invoiceMethod = document.getElementById('invoiceMethod');
     const invoicePaymentForm = document.getElementById('invoicePaymentForm');
+    const invoicePaymentFormField = document.getElementById('invoicePaymentFormField');
+    const invoiceFixedPaymentForm = document.getElementById('invoiceFixedPaymentForm');
     const invoiceUse = document.getElementById('invoiceUse');
     const invoiceCurrency = document.getElementById('invoiceCurrency');
     const invoiceManualPayment = document.getElementById('invoiceManualPayment');
+    const invoicePrefilledPayment = invoiceForm?.querySelector('[data-invoice-prefilled-payment]');
+    const invoicePaymentContext = invoiceForm?.querySelector('[data-invoice-payment-context]');
     const invoiceVoucherType = document.getElementById('invoiceVoucherType');
     const invoicePaymentStatus = document.getElementById('invoicePaymentStatus');
     const invoiceAdvancedFields = Array.from(document.querySelectorAll('[data-invoice-advanced]'));
@@ -749,19 +753,43 @@
         if (option) select.value = option.value;
     };
 
-    const syncInvoicePaymentForm = () => {
+    let paymentFormBeforePpd = null;
+    const syncInvoicePaymentFields = () => {
         if (!invoicePaymentForm || !invoiceTypeSwitch) return;
         const complete = invoiceTypeSwitch.checked;
-        const requiresUndefinedForm = complete && !invoiceDraft
-            && invoiceMethod.selectedOptions[0]?.dataset.code === 'PUE';
+        const method = invoiceMethod.selectedOptions[0]?.dataset.code;
+        const isDeferred = method === 'PPD';
+        if (invoiceManualPayment) {
+            invoiceManualPayment.disabled = !complete || isDeferred;
+            invoiceManualPayment.closest('label').hidden = invoiceManualPayment.disabled;
+            if (isDeferred) invoiceManualPayment.value = '';
+        }
+        if (invoicePrefilledPayment) invoicePrefilledPayment.disabled = isDeferred;
+        if (invoicePaymentContext) invoicePaymentContext.hidden = isDeferred;
+        const requiresUndefinedForm = complete && isDeferred;
+        invoicePaymentForm.disabled = requiresUndefinedForm;
+        invoiceFixedPaymentForm.disabled = !requiresUndefinedForm;
+        if (requiresUndefinedForm) {
+            invoicePaymentFormField.title = 'Las facturas con método PPD solo admiten la forma de pago 99 · Por definir.';
+        } else {
+            invoicePaymentFormField.removeAttribute('title');
+        }
         const options = Array.from(invoicePaymentForm.options);
         options.forEach((option) => {
             const code = option.dataset.code;
-            option.disabled = requiresUndefinedForm ? code !== '99' : !complete && ['30', '99'].includes(code);
+            option.disabled = !complete && ['30', '99'].includes(code);
         });
         if (requiresUndefinedForm) {
+            paymentFormBeforePpd ??= invoicePaymentForm.value;
             invoicePaymentForm.value = options.find((option) => option.dataset.code === '99')?.value || '';
-        } else if (invoicePaymentForm.selectedOptions[0]?.disabled) {
+            invoiceFixedPaymentForm.value = invoicePaymentForm.value;
+            return;
+        }
+        if (paymentFormBeforePpd !== null) {
+            invoicePaymentForm.value = paymentFormBeforePpd;
+            paymentFormBeforePpd = null;
+        }
+        if (invoicePaymentForm.selectedOptions[0]?.disabled) {
             invoicePaymentForm.value = options.find((option) => option.value && !option.disabled)?.value || '';
         }
     };
@@ -777,7 +805,6 @@
                 : 'Ingreso en MXN · PUE · G03 · Sin retenciones';
         }
         invoiceAdvancedFields.forEach((field) => { field.hidden = !complete; });
-        if (invoiceManualPayment) invoiceManualPayment.disabled = !complete;
         if (!complete) {
             selectInvoiceCode(invoiceMethod, 'PUE');
             selectInvoiceCode(invoiceUse, 'G03');
@@ -786,7 +813,7 @@
             if (invoicePaymentStatus) invoicePaymentStatus.value = 'Pagado';
             if (invoiceRetention) invoiceRetention.value = 'No';
         }
-        syncInvoicePaymentForm();
+        syncInvoicePaymentFields();
         recalculateInvoice();
     };
 
@@ -925,7 +952,7 @@
     });
     invoiceReceiver?.addEventListener('change', updateInvoiceReceiverRegime);
     invoiceTypeSwitch?.addEventListener('change', syncInvoiceType);
-    invoiceMethod?.addEventListener('change', syncInvoicePaymentForm);
+    invoiceMethod?.addEventListener('change', syncInvoicePaymentFields);
     invoiceCompany?.addEventListener('change', () => {
         if (invoiceConceptModal && !invoiceConceptModal.hidden) closeInvoiceConceptModal();
         if (invoiceImportModal && !invoiceImportModal.hidden) closeInvoiceImportModal();

@@ -1011,8 +1011,18 @@ textarea:focus {
     gap: 12px;
 }
 
-#invoiceForm [data-invoice-advanced][hidden] {
+#invoiceForm [data-invoice-advanced][hidden],
+#invoiceForm [data-invoice-payment-context][hidden] {
     display: none;
+}
+
+#invoicePaymentFormField[title] {
+    cursor: help;
+}
+
+#invoicePaymentFormField[title] select:disabled,
+#invoicePaymentFormField[title] .search-select-trigger:disabled {
+    pointer-events: none;
 }
 
 .invoice-type-switch {
