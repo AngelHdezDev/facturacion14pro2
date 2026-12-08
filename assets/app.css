@@ -1319,7 +1319,7 @@ textarea:focus {
 
 .invoice-table {
     table-layout: fixed;
-    min-width: 50rem;
+    min-width: 56rem;
     white-space: normal;
 }
 

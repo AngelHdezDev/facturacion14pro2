@@ -175,20 +175,21 @@
             <?php
             $invoiceSearch = $documentListSearch;
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
-            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentMethod);
+            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
             $invoiceTotal = $invoicePendingOnly ? $invoicePendingCount
-                : invoice_repository()->countForList($invoiceSearch, $invoiceFrom, $invoiceTo, false, $invoiceAutomaticOnly, $invoicePaymentMethod);
+                : invoice_repository()->countForList($invoiceSearch, $invoiceFrom, $invoiceTo, false, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
             $invoiceLastPage = max(1, (int) ceil($invoiceTotal / $documentPerPage));
             $invoicePage = min($invoiceLastPage, $documentRequestedPage);
-            $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, $documentPerPage, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod);
+            $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, $documentPerPage, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
             $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null,
                 'payment_method' => $invoicePaymentMethod === '' ? null : $invoicePaymentMethod,
+                'payment_status' => $invoicePaymentStatus === '' ? null : $invoicePaymentStatus,
                 'per_page' => $documentPerPage];
             $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
-            $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null]);
+            $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null, 'payment_status' => null]);
             $canExportInvoices = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '';
-            $invoiceHasSearchFilters = $canExportInvoices || $invoicePaymentMethod !== '';
+            $invoiceHasSearchFilters = $canExportInvoices || $invoicePaymentMethod !== '' || $invoicePaymentStatus !== '';
             ?>
             <section class="panel">
                 <div class="panel-heading list-tools">
@@ -216,6 +217,14 @@
                                 <?php endforeach; ?>
                             </div>
                         </fieldset>
+                        <fieldset class="movement-date-type invoice-payment-filter" data-invoice-payment-filter>
+                            <legend>Estado de pago</legend>
+                            <div>
+                                <?php foreach ($invoicePaymentStatusOptions as $paymentStatus => $label): ?>
+                                    <label><input type="radio" name="payment_status" value="<?= e($paymentStatus) ?>"<?= $invoicePaymentStatus === $paymentStatus ? ' checked' : '' ?>><span><?= e($label) ?></span></label>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
                         <button class="button" type="submit">Buscar</button>
                         <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver prefacturas (' . number_format($invoicePendingCount) . ')' ?></a>
                         <button class="button" type="submit" name="export" value="xlsx" data-document-export<?= $canExportInvoices ? '' : ' disabled' ?>>Exportar a Excel</button>
@@ -232,7 +241,7 @@
                 <?php endif; ?>
                 <div class="table-wrap"><table class="movement-table invoice-table" data-invoice-status-token="<?= e(csrf_token()) ?>"><thead><tr>
                     <?php if ($invoicePendingOnly): ?><th><input type="checkbox" id="prefacturaSelectAll" aria-label="Seleccionar todas las prefacturas de esta página" disabled></th><?php endif; ?>
-                    <th class="invoice-id-cell">ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Fecha</th>
+                    <th class="invoice-id-cell">ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Saldo pendiente</th><th>Total</th><th>Fecha</th>
                     <th<?= $invoicePendingOnly ? '' : ' class="invoice-issued-actions-heading"' ?>>Acciones</th>
                 </tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?>
                 <?php
@@ -253,6 +262,13 @@
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
                     <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?><?= $row['id_pago'] ? ' · Pago #' . e($row['id_pago']) : '' ?></span></td>
+                    <td>
+                        <span class="movement-cell-main"><?= (int) $row['is_settled'] === 1 ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span>
+                        <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>
+                        <?php if ($invoicePaymentCount > 0): ?>
+                            <span class="movement-cell-secondary"><?= $invoicePaymentCount ?> <?= $invoicePaymentCount === 1 ? 'pago' : 'pagos' ?></span>
+                        <?php endif; ?>
+                    </td>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="invoice-date" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
                     <td>
@@ -303,7 +319,7 @@
                         <?php endif; ?>
                     </td>
                 </tr><?php endforeach; ?>
-                        <tr data-invoice-empty<?= $invoiceResult['rows'] === [] ? '' : ' hidden' ?>><td colspan="<?= $invoicePendingOnly ? 8 : 7 ?>" class="empty"><?= $invoiceHasSearchFilters
+                        <tr data-invoice-empty<?= $invoiceResult['rows'] === [] ? '' : ' hidden' ?>><td colspan="<?= $invoicePendingOnly ? 9 : 8 ?>" class="empty"><?= $invoiceHasSearchFilters
                             ? ($invoicePendingOnly ? 'No se encontraron prefacturas con los filtros activos.' : 'No se encontraron facturas con los filtros activos.')
                             : ($invoicePendingOnly ? 'No hay prefacturas pendientes de timbrado.' : 'No hay facturas para mostrar.') ?></td></tr>
                 </tbody></table></div>

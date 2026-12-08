@@ -1,8 +1,10 @@
 (() => {
-    document.querySelector('[data-invoice-payment-filter]')?.addEventListener('change', (event) => {
-        if (event.target.matches('input[name="payment_method"]:checked')) {
-            event.target.form?.requestSubmit();
-        }
+    document.querySelectorAll('[data-invoice-payment-filter]').forEach((filter) => {
+        filter.addEventListener('change', (event) => {
+            if (event.target.matches('input[type="radio"]:checked')) {
+                event.target.form?.requestSubmit();
+            }
+        });
     });
     const pageSize = document.querySelector('[data-document-page-size]');
 

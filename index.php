@@ -389,6 +389,10 @@ $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $requestedPaymentMethod = $_GET['payment_method'] ?? '';
 $invoicePaymentMethod = in_array($requestedPaymentMethod, ['PPD', 'PUE'], true) ? $requestedPaymentMethod : '';
+$invoicePaymentStatusOptions = ['' => 'Todas', 'settled' => 'Liquidadas', 'pending' => 'Pendientes', 'no_payments' => 'Sin pagos'];
+$requestedPaymentStatus = $_GET['payment_status'] ?? '';
+$invoicePaymentStatus = is_string($requestedPaymentStatus) && isset($invoicePaymentStatusOptions[$requestedPaymentStatus])
+    ? $requestedPaymentStatus : '';
 $documentListSearch = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 160) : '';
 $documentPageSizes = [25, 50, 100, 500];
 $documentPerPage = filter_var($_GET['per_page'] ?? null, FILTER_VALIDATE_INT);
@@ -422,7 +426,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
             exit;
         }
         if ($invoiceModule) {
-            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod);
+            $sourceRows = invoice_repository()->exportRows($search, $dateFrom, $dateTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
             $headers = [
                 'id' => 'ID', 'fecha' => 'Fecha', 'serie' => 'Serie', 'folio' => 'Folio',
                 'uuid' => 'UUID', 'empresa' => 'Empresa emisora', 'cliente' => 'Cliente',
