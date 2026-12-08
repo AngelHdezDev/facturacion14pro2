@@ -29,13 +29,13 @@
             <form method="post" id="complementForm" data-confirm="¿Guardar este complemento y aplicar los montos a las facturas seleccionadas?" data-confirm-title="Confirmar complemento"<?= $invoiceComplementContext ? ' data-prefill-invoice-uuid="' . e($complementPrefill['uuid']) . '"' : '' ?><?= $paymentComplementContext ? ' data-prefill-payment-maximum="' . e($complementPaymentPrefill['maximum']) . '"' : '' ?>>
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_create">
                 <input type="hidden" name="stamp_submission" value="<?= e(bin2hex(random_bytes(16))) ?>">
+                <input type="hidden" name="client_id" id="complementClient" value="<?= e($complementInitialClientId) ?>">
                 <?php if ($invoiceComplementContext): ?><input type="hidden" name="source_invoice_id" value="<?= e($complementPrefill['id']) ?>"><?php endif; ?>
                 <?php if ($paymentComplementContext): ?><input type="hidden" name="payment_id" value="<?= e($complementPaymentPrefill['id']) ?>"><?php endif; ?>
                 <section class="panel invoice-form-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Datos del pago</p><h2>Emisor y receptor</h2></div><a class="button" href="<?= e($movementReturnUrl ?? '?complement=list') ?>">Volver</a></div>
                     <div class="form-grid invoice-header-grid">
                         <label class="field"><span>Empresa emisora *</span><select name="company_id" id="complementCompany" required><option value="">Seleccionar…</option><?php foreach ($complementData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
-                        <label class="field"><span>Cartera</span><select name="client_id" id="complementClient" required><?php foreach ($complementData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Razón social / clave corta *</span>
                             <select name="receiver_id" id="complementReceiver" required<?= $complementInitialClientId <= 0 ? ' disabled' : '' ?>>
                                 <option value=""><?= $complementInitialClientId > 0 ? 'Seleccionar…' : 'Selecciona primero un cliente…' ?></option>
@@ -49,7 +49,17 @@
                             <label class="field"><span>Movimiento de pago</span><input type="text" value="#<?= e($complementPaymentPrefill['id']) ?>" readonly aria-readonly="true"></label>
                             <label class="field"><span>Monto máximo disponible</span><input type="text" value="<?= e(report_value($complementPaymentPrefill['maximum'], 'money')) ?>" readonly aria-readonly="true" data-complement-payment-maximum-value></label>
                         <?php else: ?>
-                            <label class="field"><span>Movimiento de pago</span><input type="number" name="payment_id" min="1" placeholder="ID opcional"></label>
+                            <label class="field"><span>Movimiento de pago</span><select name="payment_id">
+                                <option value="">Sin movimiento asociado</option>
+                                <?php foreach (payment_complement_repository()->availablePaymentMovements($complementInitialClientId) as $movementOption): ?>
+                                    <option value="<?= e($movementOption['id']) ?>"><?= e(implode(' · ', array_filter([
+                                        '#' . $movementOption['id'],
+                                        $movementOption['payment_date'] ? display_date($movementOption['payment_date']) : '',
+                                        $movementOption['empresa'],
+                                        report_value($movementOption['available'], 'money') . ' disponible',
+                                    ]))) ?></option>
+                                <?php endforeach; ?>
+                            </select></label>
                         <?php endif; ?>
                     </div>
                     <?php if ($paymentComplementContext): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($complementPaymentPrefill['id']) ?> precargado</strong><p>Selecciona una empresa emisora autorizada para tu usuario. Disponible para aplicar: <b data-complement-payment-remaining><?= e(report_value($complementPaymentPrefill['maximum'], 'money')) ?></b>.</p></div></div><?php endif; ?>
@@ -105,7 +115,7 @@
             ];
             $canExportComplements = $complementSearch !== '' || $complementFrom !== '' || $complementTo !== '';
             ?>
-            <section class="report-intro"><p>Complementos de recepción de pagos, sus facturas relacionadas y estado fiscal.</p><span class="operation-badge">CFDI tipo P</span></section>
+            <section class="report-intro"><p>Complementos de recepción de pagos, sus facturas relacionadas y estado fiscal.</p></section>
             <section class="panel">
                 <div class="panel-heading list-tools">
                     <div>

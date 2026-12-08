@@ -64,7 +64,17 @@
                         <?php if (!$isEditingInvoice && $invoicePaymentPrefill): ?>
                             <input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>">
                         <?php elseif (!$isEditingInvoice): ?>
-                            <label class="field" data-invoice-advanced hidden><span>Pago asociado</span><input type="number" name="payment_id" id="invoiceManualPayment" min="1" placeholder="ID opcional" disabled></label>
+                            <label class="field" data-invoice-advanced hidden><span>Pago asociado</span><select name="payment_id" id="invoiceManualPayment" disabled>
+                                <option value="">Sin movimiento asociado</option>
+                                <?php foreach (invoice_repository()->availablePaymentMovements($invoiceInitialClientId) as $movementOption): ?>
+                                    <option value="<?= e($movementOption['id']) ?>"><?= e(implode(' · ', array_filter([
+                                        '#' . $movementOption['id'],
+                                        $movementOption['payment_date'] ? display_date($movementOption['payment_date']) : '',
+                                        $movementOption['empresa'],
+                                        report_value($movementOption['amount'], 'money'),
+                                    ]))) ?></option>
+                                <?php endforeach; ?>
+                            </select></label>
                         <?php endif; ?>
                     </div>
                     <?php if ($invoicePaymentPrefill): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($invoicePaymentPrefill['id']) ?> · <?= e(report_value($invoicePaymentPrefill['amount'], 'money')) ?></strong><p>Selecciona una empresa emisora autorizada para tu usuario.</p></div></div><?php endif; ?>

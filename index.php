@@ -685,7 +685,7 @@ try {
                         flash('success', $isEditingInvoice
                             ? 'Se guardaron los cambios de la prefactura. Sigue pendiente de timbrado.'
                             : 'Factura #' . $invoiceId . ' guardada con sus conceptos y relaciones. Quedó pendiente de timbrado.');
-                        redirect($withMovementReturn($isEditingInvoice ? '?invoice=list&pending=1' : '?invoice=list'));
+                        redirect($withMovementReturn('?invoice=list&pending=1'));
                     }
                     $_SESSION['invoice_stamp_submissions'][$submission] = $invoiceId;
                     $_SESSION['invoice_stamp_submissions'] = array_slice($_SESSION['invoice_stamp_submissions'], -50, null, true);
@@ -701,7 +701,7 @@ try {
                     if (!$stampOnSave) throw $stampException;
                     flash('error', 'La factura #' . $invoiceId . ' se guardó, pero no se pudo confirmar el timbrado. '
                         . $stampException->getMessage() . ' Revisa su estado antes de reintentar.');
-                    redirect($withMovementReturn('?invoice=list&q=' . $invoiceId));
+                    redirect($withMovementReturn('?invoice=list&pending=1&q=' . $invoiceId));
                 }
                 try {
                     $emailResult = invoice_email_service()->sendToInvoiceContact($invoiceId, $operatorId, true, true);

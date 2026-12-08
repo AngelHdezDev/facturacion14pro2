@@ -184,7 +184,6 @@
                     </fieldset>
                     <label class="movement-date-filter"><span>Desde</span><input type="date" name="from" value="<?= e($movementFrom) ?>"></label>
                     <label class="movement-date-filter"><span>Hasta</span><input type="date" name="to" value="<?= e($movementTo) ?>"></label>
-                    <?php if ($movementKey === 'asignados'): ?><label class="movement-type-filter"><span>Tipo de movimiento</span><select name="movement_type" data-movement-type-filter><?php foreach ($movementTypeFilterLabels as $filterValue => $filterLabel): ?><option value="<?= e($filterValue) ?>" <?= $movementTypeFilter === $filterValue ? 'selected' : '' ?>><?= e($filterLabel) ?></option><?php endforeach; ?></select></label><?php endif; ?>
                     <?php if ($movementKey === 'asignados' && $movementCompanies !== []): ?>
                         <?php $selectedMovementCompanyCount = count($movementCompanies) - count($movementExcludedCompanies); ?>
                         <div class="movement-company-filter-group">
@@ -208,7 +207,7 @@
                         </div>
                     <?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?>
-                        <fieldset class="movement-date-type movement-document-type" data-movement-document-filter>
+                        <fieldset class="movement-date-type movement-document-type">
                             <legend>Documento</legend>
                             <div>
                                 <?php foreach ($movementDocumentFilterLabels as $filterValue => $filterLabel): ?>
@@ -220,7 +219,7 @@
                                     </label>
                                 <?php endforeach; ?>
                             </div>
-                            <small>Con documento y Sin documento son excluyentes, aplican solo a depósitos y se desactivan al seleccionar Retiros.</small>
+                            <small>Los filtros Con documento y Sin documento se aplican solo a depósitos.</small>
                         </fieldset>
                     <?php endif; ?>
                     <?php if ($movementKey !== 'asignados' && $movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>

@@ -749,6 +749,23 @@
         if (option) select.value = option.value;
     };
 
+    const syncInvoicePaymentForm = () => {
+        if (!invoicePaymentForm || !invoiceTypeSwitch) return;
+        const complete = invoiceTypeSwitch.checked;
+        const requiresUndefinedForm = complete && !invoiceDraft
+            && invoiceMethod.selectedOptions[0]?.dataset.code === 'PUE';
+        const options = Array.from(invoicePaymentForm.options);
+        options.forEach((option) => {
+            const code = option.dataset.code;
+            option.disabled = requiresUndefinedForm ? code !== '99' : !complete && ['30', '99'].includes(code);
+        });
+        if (requiresUndefinedForm) {
+            invoicePaymentForm.value = options.find((option) => option.dataset.code === '99')?.value || '';
+        } else if (invoicePaymentForm.selectedOptions[0]?.disabled) {
+            invoicePaymentForm.value = options.find((option) => option.value && !option.disabled)?.value || '';
+        }
+    };
+
     const syncInvoiceType = () => {
         if (!invoiceTypeSwitch || !invoiceType) return;
         const complete = invoiceTypeSwitch.checked;
@@ -769,13 +786,7 @@
             if (invoicePaymentStatus) invoicePaymentStatus.value = 'Pagado';
             if (invoiceRetention) invoiceRetention.value = 'No';
         }
-        Array.from(invoicePaymentForm?.options || []).forEach((option) => {
-            option.disabled = !complete && ['30', '99'].includes(option.dataset.code || '');
-        });
-        if (!complete && ['30', '99'].includes(invoicePaymentForm?.selectedOptions[0]?.dataset.code || '')) {
-            const immediateForm = Array.from(invoicePaymentForm.options).find((option) => option.value && !option.disabled);
-            invoicePaymentForm.value = immediateForm?.value || '';
-        }
+        syncInvoicePaymentForm();
         recalculateInvoice();
     };
 
@@ -877,7 +888,7 @@
             }
             select.disabled = result.data.length === 0;
             if (type === 'concepts') {
-                if (addInvoiceConcept) addInvoiceConcept.disabled = result.data.length === 0;
+                if (addInvoiceConcept) addInvoiceConcept.disabled = select.disabled;
                 if (importInvoiceCapture) importInvoiceCapture.disabled = result.data.length === 0;
             }
             if (result.data.length === 0) {
@@ -901,7 +912,6 @@
             if (request.signal.aborted) return;
             select.innerHTML = '<option value="">Error al cargar</option>';
             if (type === 'concepts') {
-                if (addInvoiceConcept) addInvoiceConcept.disabled = true;
                 if (importInvoiceCapture) importInvoiceCapture.disabled = true;
             }
             if (type === 'receivers') updateInvoiceReceiverRegime();
@@ -915,6 +925,7 @@
     });
     invoiceReceiver?.addEventListener('change', updateInvoiceReceiverRegime);
     invoiceTypeSwitch?.addEventListener('change', syncInvoiceType);
+    invoiceMethod?.addEventListener('change', syncInvoicePaymentForm);
     invoiceCompany?.addEventListener('change', () => {
         if (invoiceConceptModal && !invoiceConceptModal.hidden) closeInvoiceConceptModal();
         if (invoiceImportModal && !invoiceImportModal.hidden) closeInvoiceImportModal();
@@ -1725,12 +1736,6 @@
         recalculateComplement();
     };
 
-    complementClient?.addEventListener('change', () => {
-        if (!complementReceiver) return;
-        clearComplementLines();
-        void loadInvoiceCatalog('receivers', complementClient.value, complementReceiver);
-        hidePendingInvoices();
-    });
     complementCompany?.addEventListener('change', () => {
         clearComplementLines();
         if (complementReceiver && complementClient?.value) {
@@ -2002,24 +2007,4 @@
             closeModal();
         }
     });
-})();
-(() => {
-    const movementTypeFilter = document.querySelector('[data-movement-type-filter]');
-    const documentGroup = document.querySelector('[data-movement-document-filter]');
-    if (!movementTypeFilter || !documentGroup) return;
-    const documentOptions = Array.from(documentGroup.querySelectorAll('input[type="radio"]'));
-    const syncDocumentFiltersWithMovementType = () => {
-        const withdrawalsSelected = movementTypeFilter.value === 'withdrawal';
-        documentOptions.forEach((option) => {
-            option.disabled = withdrawalsSelected && option.value !== '';
-            if (withdrawalsSelected && option.value === '') option.checked = true;
-        });
-    };
-    movementTypeFilter.addEventListener('change', syncDocumentFiltersWithMovementType);
-
-    documentGroup.addEventListener('change', (event) => {
-        if (event.target.value !== '') movementTypeFilter.value = 'deposit';
-        syncDocumentFiltersWithMovementType();
-    });
-    syncDocumentFiltersWithMovementType();
 })();

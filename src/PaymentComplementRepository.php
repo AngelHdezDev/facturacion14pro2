@@ -222,6 +222,35 @@ final class PaymentComplementRepository
         return $this->findInvoice('f.id = :value', $id);
     }
 
+    public function availablePaymentMovements(int $clientId): array
+    {
+        $this->portal?->assertWallet($clientId);
+        $company = 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)';
+        $companyScope = $this->portal?->companyCondition($company) ?? '1 = 1';
+        $query = $this->pdo->prepare("SELECT p.id, e.razon AS empresa,
+                DATE(COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_asignacion, p.fecha_captura)) AS payment_date,
+                ROUND(ABS(p.monto) - COALESCE(applied.total, 0), 2) AS available
+            FROM pagos p
+            LEFT JOIN captura ca ON ca.id = p.id_captura
+            INNER JOIN empresas e ON e.id = {$company}
+            LEFT JOIN (
+                SELECT id_pago, SUM(total_factura) AS total
+                FROM facturas_complementos
+                WHERE id_pago > 0 AND COALESCE(status, '') <> 'Cancelado'
+                GROUP BY id_pago
+            ) applied ON applied.id_pago = p.id
+            WHERE p.nombre = :client AND p.status = 'asignado'
+              AND TRIM(p.tipo_movimiento) NOT IN ('Abono por comisión', 'Retiro')
+              AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <= 0
+              AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
+                  AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)
+              AND ROUND(ABS(p.monto) - COALESCE(applied.total, 0), 2) > 0
+              AND {$companyScope}
+            ORDER BY p.id DESC");
+        $query->execute(['client' => (string) $clientId]);
+        return $query->fetchAll();
+    }
+
     public function paymentPrefill(int $paymentId): array
     {
         if ($paymentId <= 0) {

@@ -28,7 +28,7 @@ final class InvoiceRepository
         string $search,
         string $dateFrom,
         string $dateTo,
-        bool $pendingStampOnly,
+        ?bool $pendingStampOnly,
         bool $automaticOnly,
         bool $allAuthorizedCompanies = false,
         bool $includeCancelled = false,
@@ -40,10 +40,11 @@ final class InvoiceRepository
         }
         $portal = $allAuthorizedCompanies ? $this->portal?->forAllAuthorizedCompanies() : $this->portal;
         $where .= $portal?->scope('f.nombre', 'f.razon') ?? '';
-        if ($pendingStampOnly) {
-            $where .= " AND TRIM(COALESCE(f.sello_sat, '')) = ''
+        if ($pendingStampOnly !== null) {
+            $pending = "TRIM(COALESCE(f.sello_sat, '')) = ''
                 AND TRIM(COALESCE(f.uuid, '')) = ''
                 AND LOWER(TRIM(COALESCE(f.status, ''))) NOT IN ('timbrado', 'timbrada')";
+            $where .= $pendingStampOnly ? " AND ({$pending})" : " AND NOT ({$pending})";
         }
         if ($automaticOnly) {
             $where .= ' AND f.usuario_crea IS NULL';
@@ -84,14 +85,14 @@ final class InvoiceRepository
     /** @return list<int> */
     public function companyIdsWithVisibleInvoices(): array
     {
-        [$where] = $this->listConditions('', '', '', false, false, allAuthorizedCompanies: true);
+        [$where] = $this->listConditions('', '', '', null, false, allAuthorizedCompanies: true);
         $query = $this->pdo->query('SELECT DISTINCT f.razon FROM facturas f ' . self::catalogJoins() . ' ' . $where);
         return array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
     }
 
     public function invoiceForSatStatus(int $id): ?array
     {
-        [$where] = $this->listConditions('', '', '', false, false, includeCancelled: true);
+        [$where] = $this->listConditions('', '', '', null, false, includeCancelled: true);
         $query = $this->pdo->prepare("SELECT f.uuid, f.cancelado, f.status,
             e.rfc AS issuer_rfc, COALESCE(NULLIF(TRIM(cc.rfc), ''), c.rfc) AS receiver_rfc,
             COALESCE(f.xml_total, f.total_factura, f.total_iva, 0) AS total, f.sello_cfd
@@ -237,6 +238,27 @@ final class InvoiceRepository
             'uses' => $this->pdo->query('SELECT id, cod_sat, uso_cfdi FROM catalogo_usos_cfdi ORDER BY cod_sat')->fetchAll(),
             'currencies' => $this->pdo->query('SELECT id, clave_moneda, moneda FROM catalogo_monedas ORDER BY id')->fetchAll(),
         ];
+    }
+
+    public function availablePaymentMovements(int $clientId): array
+    {
+        $this->portal?->assertWallet($clientId);
+        $company = 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)';
+        $companyScope = $this->portal?->companyCondition($company) ?? '1 = 1';
+        $query = $this->pdo->prepare("SELECT p.id, ABS(p.monto) AS amount, e.razon AS empresa,
+                DATE(COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_asignacion, p.fecha_captura)) AS payment_date
+            FROM pagos p
+            LEFT JOIN captura ca ON ca.id = p.id_captura
+            INNER JOIN empresas e ON e.id = {$company}
+            WHERE p.nombre = :client AND p.status = 'asignado'
+              AND TRIM(p.tipo_movimiento) NOT IN ('Abono por comisión', 'Retiro')
+              AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <= 0
+              AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
+                  AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)
+              AND {$companyScope}
+            ORDER BY p.id DESC");
+        $query->execute(['client' => (string) $clientId]);
+        return $query->fetchAll();
     }
 
     public function paymentPrefill(int $paymentId): array
@@ -505,6 +527,8 @@ final class InvoiceRepository
             $statusPayment = 'Pagado';
             $voucherType = 'I';
             $retention = 'No';
+        } elseif ($draftId === null && $this->catalogCodeById('metodos_pago', 'clave', $methodId) === 'PUE') {
+            $formId = $this->catalogIdByCode('formas_pago', 'clave', '99');
         }
         if (!in_array($statusPayment, ['Pagado', 'No Pagado'], true) || !in_array($voucherType, ['I', 'E', 'T', 'N', 'P'], true) || !in_array($retention, ['No', 'Si'], true)) {
             throw new RuntimeException('La configuración fiscal contiene valores no permitidos.');
@@ -747,6 +771,7 @@ final class InvoiceRepository
     {
         $allowed = [
             'metodos_pago' => ['clave'],
+            'formas_pago' => ['clave'],
             'catalogo_usos_cfdi' => ['cod_sat'],
             'catalogo_monedas' => ['clave_moneda'],
         ];
@@ -757,14 +782,14 @@ final class InvoiceRepository
         $query->execute(['code' => strtoupper(trim($code))]);
         $id = (int) $query->fetchColumn();
         if ($id <= 0) {
-            throw new RuntimeException("No está configurada la clave fiscal {$code} requerida para la factura sencilla.");
+            throw new RuntimeException("No está configurada la clave fiscal {$code} requerida para la factura.");
         }
         return $id;
     }
 
     private function catalogCodeById(string $table, string $column, int $id): string
     {
-        $allowed = ['formas_pago' => ['clave']];
+        $allowed = ['formas_pago' => ['clave'], 'metodos_pago' => ['clave']];
         if (!in_array($column, $allowed[$table] ?? [], true)) {
             throw new RuntimeException('El catálogo fiscal solicitado no está permitido.');
         }
