@@ -16,6 +16,9 @@ final class PaymentComplementRepository
         LEFT JOIN claves_cortas cc ON cc.id = fc.id_clave_corta';
 
     private const ALLOWED_TYPES = ['T', 'T0', 'SV', '4'];
+    private const PENDING_PPD = "f.metodo_pago = 2
+        AND TRIM(COALESCE(f.uuid, '')) <> ''
+        AND COALESCE(f.desactivado, 0) = 0 AND " . InvoiceRepository::NOT_CANCELLED;
     private const TREATMENT_LABELS = [
         'T' => 'Típico · IVA 16%',
         'T0' => 'Tasa 0%',
@@ -134,13 +137,45 @@ final class PaymentComplementRepository
         return $rows;
     }
 
-    public function formData(): array
+    public function formData(?int $clientId = null): array
     {
+        $companies = $this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll();
+        $clientId ??= $this->portal?->walletId;
+        if ($clientId !== null) {
+            $this->portal?->assertWallet($clientId);
+            $companies = $this->companiesWithPendingInvoices($companies, $clientId);
+        }
         return [
-            'companies' => $this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll(),
+            'companies' => $companies,
             'clients' => $this->portal?->walletOptions() ?? $this->pdo->query('SELECT id, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre')->fetchAll(),
             'forms' => $this->pdo->query('SELECT id, clave, forma_pago FROM formas_pago WHERE clave <> 99 ORDER BY clave')->fetchAll(),
         ];
+    }
+
+    private function companiesWithPendingInvoices(array $companies, int $clientId): array
+    {
+        if ($companies === []) {
+            return [];
+        }
+        $companyIds = array_map('intval', array_column($companies, 'id'));
+        $placeholders = implode(', ', array_fill(0, count($companyIds), '?'));
+        $query = $this->pdo->prepare("SELECT DISTINCT f.razon
+            FROM facturas f
+            INNER JOIN claves_cortas invoice_cc ON CAST(invoice_cc.id AS CHAR) = TRIM(f.id_clave_corta)
+            LEFT JOIN (
+                SELECT id_factura, SUM(monto) AS total_pagado
+                FROM facturar_rel_complementos GROUP BY id_factura
+            ) pagos_factura ON pagos_factura.id_factura = f.id
+            WHERE f.nombre = ? AND f.razon IN ({$placeholders}) AND " . self::PENDING_PPD . "
+              AND f.total_iva - COALESCE(pagos_factura.total_pagado, 0) > 0.005
+              AND TRIM(COALESCE(invoice_cc.rfc, '')) <> ''
+              AND EXISTS (
+                  SELECT 1 FROM claves_cortas cc
+                  WHERE cc.id_cliente = ? AND UPPER(TRIM(cc.rfc)) = UPPER(TRIM(invoice_cc.rfc))
+              )");
+        $query->execute([(string) $clientId, ...$companyIds, (string) $clientId]);
+        $eligible = array_fill_keys(array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN)), true);
+        return array_values(array_filter($companies, static fn (array $company): bool => isset($eligible[(int) $company['id']])));
     }
 
     public function receivers(int $clientId, int $companyId = 0): array
@@ -149,6 +184,7 @@ final class PaymentComplementRepository
         if ($companyId > 0) {
             $this->portal?->assertCompanyInContext($companyId);
             $scope = $this->portal?->scope('f.nombre') ?? '';
+            $pending = self::PENDING_PPD;
             $query = $this->pdo->prepare(<<<SQL
                 SELECT cc.id, cc.clave_corta, cc.razon_social, cc.rfc, cc.cp, cc.regimen_fiscal,
                        COALESCE(vivos.documentos_vivos, 0) AS documentos_vivos,
@@ -164,9 +200,7 @@ final class PaymentComplementRepository
                         FROM facturar_rel_complementos GROUP BY id_factura
                     ) pagos_factura ON pagos_factura.id_factura = f.id
                     WHERE f.razon = :company{$scope}
-                      AND f.metodo_pago = 2
-                      AND COALESCE(f.uuid, '') <> ''
-                      AND COALESCE(f.status, '') <> 'Cancelado'
+                      AND {$pending}
                       AND TRIM(COALESCE(f.id_clave_corta, '')) <> ''
                       AND TRIM(COALESCE(invoice_cc.rfc, '')) <> ''
                       AND f.total_iva - COALESCE(pagos_factura.total_pagado, 0) > 0.005
@@ -351,9 +385,7 @@ final class PaymentComplementRepository
             ) rel ON rel.id_factura = f.id
             WHERE f.razon = :company{$scope}
               AND UPPER(TRIM(cc.rfc)) = :receiver_rfc
-              AND f.metodo_pago = 2
-              AND COALESCE(f.uuid, '') <> ''
-              AND COALESCE(f.status, '') <> 'Cancelado'
+              AND " . self::PENDING_PPD . "
               AND f.total_iva - COALESCE(rel.pagado, 0) > 0.005
             ORDER BY f.fecha_timbrado ASC, f.id ASC");
         $query->execute([

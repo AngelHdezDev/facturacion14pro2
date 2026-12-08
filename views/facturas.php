@@ -53,7 +53,7 @@
                         <?php else: ?>
                             <label class="field"><span>Cartera</span><select name="client_id" id="invoiceClient" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
                         <?php endif; ?>
-                        <label class="field"><span>Razón social / clave corta *</span><select name="receiver_id" id="invoiceReceiver" aria-describedby="invoiceReceiverRegime" required disabled><option value="">Selecciona primero una empresa emisora…</option></select><small id="invoiceReceiverRegime" aria-live="polite"></small></label>
+                        <label class="field"><span>Razón social / clave corta *</span><select name="receiver_id" id="invoiceReceiver" aria-describedby="invoiceReceiverCatalogStatus invoiceReceiverRegime" required disabled><option value="">Selecciona primero una empresa emisora…</option></select><small id="invoiceReceiverCatalogStatus" role="status"></small><small id="invoiceReceiverRegime" aria-live="polite"></small></label>
                         <label class="field" data-invoice-advanced hidden><span>Método de pago *</span><select name="method_id" id="invoiceMethod" required><?php foreach ($invoiceData['methods'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(strtoupper(trim((string) $item['clave']))) ?>" <?= strtoupper(trim((string) $item['clave'])) === 'PUE' ? 'selected' : '' ?>><?= e($item['clave']) ?> · <?= e($item['metodo_pago']) ?></option><?php endforeach; ?></select></label>
                         <label class="field" id="invoicePaymentFormField"><span>Forma de pago *</span><select name="form_id" id="invoicePaymentForm" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['forms'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(str_pad(trim((string) $item['clave']), 2, '0', STR_PAD_LEFT)) ?>" <?= (int) $item['clave'] === 3 ? 'selected' : '' ?>><?= e(str_pad((string) $item['clave'], 2, '0', STR_PAD_LEFT)) ?> · <?= e($item['forma_pago']) ?></option><?php endforeach; ?></select></label>
                         <input type="hidden" name="form_id" id="invoiceFixedPaymentForm" disabled>
@@ -82,13 +82,13 @@
                 </section>
                 <section class="panel invoice-concepts-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Partidas</p><h2>Conceptos de factura</h2><p class="panel-copy">Aquí se muestra el resumen. La configuración de cada partida se realiza en una ventana independiente.</p></div><div class="panel-actions"><button type="button" class="button" id="importInvoiceCapture" aria-haspopup="dialog" aria-controls="invoiceImportModal" disabled hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Importar captura</span></button><button type="button" class="button primary" id="addInvoiceConcept" aria-haspopup="dialog" aria-controls="invoiceConceptModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar concepto</span></button></div></div>
-                    <div class="table-wrap"><table class="invoice-lines"><thead><tr><th>Concepto / descripción</th><th>Cantidad</th><th>P/U con IVA</th><th>IVA</th><th>Total</th><th>Acciones</th></tr></thead><tbody id="invoiceLines"><tr class="invoice-empty"><td colspan="6" class="empty">Selecciona una empresa y agrega al menos un concepto.</td></tr></tbody></table></div>
+                    <div class="table-wrap"><table class="invoice-lines"><thead><tr><th>Concepto / descripción</th><th>Cantidad</th><th>P/U con IVA</th><th>IVA</th><th>Total</th><th>Acciones</th></tr></thead><tbody id="invoiceLines"><tr class="invoice-empty"><td colspan="6" class="empty" role="status"><?= $invoiceInitialCompanyId > 0 ? 'Cargando conceptos de la empresa emisora…' : 'Selecciona primero una empresa emisora.' ?></td></tr></tbody></table></div>
                     <div class="invoice-summary"><div><span>Subtotal</span><strong id="invoiceSubtotal">$0.00</strong></div><div><span>IVA trasladado</span><strong id="invoiceTax">$0.00</strong></div><div data-invoice-advanced hidden><span>Retención IVA 4%</span><strong id="invoiceRetainedTax">$0.00</strong></div><div><span>Total</span><strong id="invoiceTotal">$0.00</strong></div>
                         <?php if ($isEditingInvoice): ?>
-                            <button type="submit" class="button" data-invoice-draft-submit disabled>Guardar cambios</button>
-                            <button type="submit" class="button primary" name="stamp_on_save" value="1" data-invoice-draft-submit disabled>Guardar y timbrar</button>
+                            <button type="submit" class="button" data-invoice-submit disabled>Guardar cambios</button>
+                            <button type="submit" class="button primary" name="stamp_on_save" value="1" data-invoice-submit disabled>Guardar y timbrar</button>
                         <?php else: ?>
-                            <button type="submit" class="button">Guardar factura</button><button type="submit" class="button primary" name="stamp_on_save" value="1">Timbrar</button>
+                            <button type="submit" class="button" data-invoice-submit disabled>Guardar factura</button><button type="submit" class="button primary" name="stamp_on_save" value="1" data-invoice-submit disabled>Timbrar</button>
                         <?php endif; ?>
                     </div>
                 </section>
@@ -304,8 +304,8 @@
                     </td>
                 </tr><?php endforeach; ?>
                         <tr data-invoice-empty<?= $invoiceResult['rows'] === [] ? '' : ' hidden' ?>><td colspan="<?= $invoicePendingOnly ? 8 : 7 ?>" class="empty"><?= $invoiceHasSearchFilters
-                            ? 'No se encontraron facturas con esta búsqueda y los filtros activos.'
-                            : 'No hay facturas para mostrar.' ?></td></tr>
+                            ? ($invoicePendingOnly ? 'No se encontraron prefacturas con los filtros activos.' : 'No se encontraron facturas con los filtros activos.')
+                            : ($invoicePendingOnly ? 'No hay prefacturas pendientes de timbrado.' : 'No hay facturas para mostrar.') ?></td></tr>
                 </tbody></table></div>
                 <?php
                 $pagination = [

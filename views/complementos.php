@@ -1,15 +1,15 @@
         <?php if ($complementView === 'create'): ?>
             <?php
-            $complementData = payment_complement_repository()->formData();
             $invoiceComplementContext = $complementPrefill !== null;
             $paymentComplementContext = $complementPaymentPrefill !== null;
             $complementHeaderPrefill = $complementPrefill ?? $complementPaymentPrefill;
             $complementInitialClientId = (int) ($complementHeaderPrefill['client_id'] ?? $clientPortal->walletId);
+            $complementData = payment_complement_repository()->formData($complementInitialClientId);
             $complementInitialCompanyId = (int) ($complementHeaderPrefill['company_id'] ?? 0);
-            if (!$clientPortal->canIssue($complementInitialCompanyId)) {
+            if (!in_array($complementInitialCompanyId, array_map('intval', array_column($complementData['companies'], 'id')), true)) {
                 $complementInitialCompanyId = !$complementHeaderPrefill && count($complementData['companies']) === 1 ? (int) $complementData['companies'][0]['id'] : 0;
             }
-            $paymentPrefillReceivers = $complementInitialClientId > 0
+            $paymentPrefillReceivers = $complementInitialCompanyId > 0
                 ? payment_complement_repository()->receivers($complementInitialClientId, $complementInitialCompanyId)
                 : [];
             $paymentReceiversWithDocuments = array_values(array_filter(
@@ -35,13 +35,14 @@
                 <section class="panel invoice-form-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Datos del pago</p><h2>Emisor y receptor</h2></div><a class="button" href="<?= e($movementReturnUrl ?? '?complement=list') ?>">Volver</a></div>
                     <div class="form-grid invoice-header-grid">
-                        <label class="field"><span>Empresa emisora *</span><select name="company_id" id="complementCompany" required><option value="">Seleccionar…</option><?php foreach ($complementData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
+                        <label class="field"><span>Empresa emisora *</span><select name="company_id" id="complementCompany" required><option value=""><?= $complementData['companies'] === [] ? 'No hay empresas con facturas PPD pendientes' : 'Seleccionar…' ?></option><?php foreach ($complementData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Razón social / clave corta *</span>
-                            <select name="receiver_id" id="complementReceiver" required<?= $complementInitialClientId <= 0 ? ' disabled' : '' ?>>
-                                <option value=""><?= $complementInitialClientId > 0 ? 'Seleccionar…' : 'Selecciona primero un cliente…' ?></option>
+                            <select name="receiver_id" id="complementReceiver" aria-describedby="complementReceiverCatalogStatus" required<?= $paymentReceiversWithDocuments === [] ? ' disabled' : '' ?>>
+                                <option value=""><?= $complementInitialCompanyId > 0 ? 'Seleccionar…' : 'Selecciona primero una empresa emisora…' ?></option>
                                 <?php if ($paymentReceiversWithDocuments !== []): ?><optgroup label="Con documentos vivos para el RFC"><?php foreach ($paymentReceiversWithDocuments as $item): ?><option value="<?= e($item['id']) ?>" data-documents-live="<?= e($item['documentos_vivos']) ?>" <?= (int) $item['id'] === $paymentAutoReceiverId ? 'selected' : '' ?>><?= e(($item['clave_corta'] ?: 'Sin clave') . ' · ' . $item['razon_social'] . ' · ' . ($item['rfc'] ?: 'RFC no registrado') . ' · ' . (int) $item['documentos_vivos'] . ' documento(s) del RFC') ?></option><?php endforeach; ?></optgroup><?php endif; ?>
                                 <?php if ($paymentReceiversWithoutDocuments !== []): ?><optgroup label="Sin documentos vivos para el RFC" disabled><?php foreach ($paymentReceiversWithoutDocuments as $item): ?><option value="<?= e($item['id']) ?>" data-documents-live="0" disabled><?= e(($item['clave_corta'] ?: 'Sin clave') . ' · ' . $item['razon_social'] . ' · ' . ($item['rfc'] ?: 'RFC no registrado') . ' · Sin documentos para este RFC') ?></option><?php endforeach; ?></optgroup><?php endif; ?>
                             </select>
+                            <small id="complementReceiverCatalogStatus" role="status"><?= $complementInitialCompanyId > 0 && $paymentReceiversWithDocuments === [] ? 'Esta empresa emisora no tiene razones sociales con facturas PPD pendientes.' : '' ?></small>
                         </label>
                         <label class="field"><span>Forma en que se recibió el pago *</span><select name="form_id" required><option value="">Seleccionar…</option><?php foreach ($complementData['forms'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['clave'] === 3 ? 'selected' : '' ?>><?= e(str_pad((string) $item['clave'], 2, '0', STR_PAD_LEFT)) ?> · <?= e(trim((string) $item['forma_pago'])) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Fecha del pago *</span><input type="date" name="payment_date" value="<?= e($paymentComplementContext ? $complementPaymentPrefill['payment_date'] : date('Y-m-d')) ?>" required></label>
@@ -161,7 +162,7 @@
                             </div>
                         </div>
                     </td>
-                </tr><?php endforeach; ?><?php if ($complementResult['rows'] === []): ?><tr><td colspan="7" class="empty">No hay complementos para mostrar.</td></tr><?php endif; ?></tbody></table></div>
+                </tr><?php endforeach; ?><?php if ($complementResult['rows'] === []): ?><tr><td colspan="7" class="empty"><?= $canExportComplements ? 'No se encontraron complementos con los filtros activos.' : 'No hay complementos para mostrar.' ?></td></tr><?php endif; ?></tbody></table></div>
                 <?php
                 $pagination = [
                     'shown' => count($complementResult['rows']), 'total' => $complementTotal,

@@ -444,7 +444,7 @@
                                 </td>
                         </tr>
                     <?php endforeach; ?>
-                    <?php if ($movementResult['rows'] === []): ?><tr><td colspan="<?= count($movement['columns']) + 1 ?>" class="empty">No hay movimientos para mostrar.</td></tr><?php endif; ?>
+                    <?php if ($movementResult['rows'] === []): ?><tr><td colspan="<?= count($movement['columns']) + 1 ?>" class="empty"><?= $movementHasAppliedFilter ? 'No se encontraron movimientos con los filtros activos.' : 'No hay movimientos para mostrar.' ?></td></tr><?php endif; ?>
                     <?php if ($movementHasVisibleSearch && $movementResult['rows'] !== []): ?><tr class="movement-visible-search-empty" data-visible-search-empty hidden><td colspan="<?= count($movement['columns']) + 1 ?>" class="empty"><?= $movementListsAll ? 'Ningún movimiento pendiente coincide con la búsqueda.' : 'Ningún registro visible coincide. Presiona Enter para buscar en todo el historial.' ?></td></tr><?php endif; ?>
                     </tbody>
                 </table>
