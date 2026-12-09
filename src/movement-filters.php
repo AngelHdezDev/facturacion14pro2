@@ -15,11 +15,6 @@ $movementDocumentFilterLabels = [
     'document' => 'Con documento',
     'none' => 'Sin documento',
 ];
-$movementTypeFilterLabels = [
-    '' => 'Todos',
-    'deposit' => 'Depósitos',
-    'withdrawal' => 'Retiros',
-];
 $requestedDocumentFilters = $_GET['doc_filter'] ?? ['none'];
 $requestedDocumentFilters = is_array($requestedDocumentFilters)
     ? $requestedDocumentFilters
@@ -36,16 +31,6 @@ if (in_array('document', $movementDocumentFilters, true)
         $movementDocumentFilters,
         static fn (string $filter): bool => $filter !== 'none'
     ));
-}
-$requestedMovementTypeFilter = (string) ($_GET['movement_type'] ?? '');
-$movementTypeFilter = $movementKey === 'asignados'
-    && array_key_exists($requestedMovementTypeFilter, $movementTypeFilterLabels)
-        ? $requestedMovementTypeFilter
-        : '';
-if ($movementTypeFilter === 'withdrawal') {
-    $movementDocumentFilters = [];
-} elseif ($movementDocumentFilters !== []) {
-    $movementTypeFilter = 'deposit';
 }
 $movementCompanies = $movementKey === 'asignados'
     ? movement_repository()->companiesForFilter()

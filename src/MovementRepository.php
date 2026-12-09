@@ -10,7 +10,7 @@ use Throwable;
 
 final class MovementRepository
 {
-    private const ASSIGNED_PAYMENT_CONDITION = "p.status = 'asignado' AND p.tipo_movimiento <> 'Abono por comisión'
+    private const ASSIGNED_PAYMENT_CONDITION = "p.status = 'asignado' AND p.tipo_movimiento = 'Deposito'
         AND p.banco <> 'STP' AND p.banco <> '99' AND COALESCE(p.id_factura, 0) <> 2";
 
     public function __construct(private readonly PDO $pdo, private readonly ClientPortalAccess $portal)
@@ -23,7 +23,6 @@ final class MovementRepository
         string $search,
         ?int $clientId = null,
         array|string $documentFilters = [],
-        string $movementTypeFilter = '',
         string $dateFrom = '',
         string $dateTo = '',
         string $dateType = 'assigned',
@@ -53,18 +52,6 @@ final class MovementRepository
                 static fn (string $filter): bool => $filter !== 'none'
             ));
         }
-        $movementTypeFilter = $view === 'asignados'
-            && in_array($movementTypeFilter, ['deposit', 'withdrawal'], true)
-                ? $movementTypeFilter
-                : '';
-        if ($movementTypeFilter === 'withdrawal') {
-            $documentFilters = array_values(array_filter(
-                $documentFilters,
-                static fn (string $filter): bool => !in_array($filter, ['document', 'none'], true)
-            ));
-        } elseif (array_intersect(['document', 'none'], $documentFilters) !== []) {
-            $movementTypeFilter = 'deposit';
-        }
         $excludedCompanyIds = $view === 'asignados'
             ? array_values(array_unique(array_filter(
                 array_map('intval', $excludedCompanyIds),
@@ -85,13 +72,12 @@ final class MovementRepository
         // calcular un total exacto; las demás conservan su límite rápido sin filtros.
         $supportsFullPagination = in_array($view, ['cartera', 'asignados'], true);
         $hasAppliedFilter = $filterByClient || $search !== '' || $documentFilters !== []
-            || $movementTypeFilter !== '' || $dateFrom !== '' || $dateTo !== ''
+            || $dateFrom !== '' || $dateTo !== ''
             || $excludedCompanyIds !== [];
         [$source, $sort] = $this->source(
             $view,
             $view === 'asignados' || $hasAppliedFilter,
             $documentFilters,
-            $movementTypeFilter,
             $includeExportFields
         );
         $columns = array_keys($definition['columns']);
@@ -171,14 +157,13 @@ final class MovementRepository
         int $perPage = 25,
         ?int $clientId = null,
         array|string $documentFilters = [],
-        string $movementTypeFilter = '',
         string $dateFrom = '',
         string $dateTo = '',
         string $dateType = 'assigned',
         array $excludedCompanyIds = []
     ): array {
         [$source, $where, $params, $order, $supportsFullPagination, $hasAppliedFilter] = $this->listingQuery(
-            $view, $definition, $search, $clientId, $documentFilters, $movementTypeFilter,
+            $view, $definition, $search, $clientId, $documentFilters,
             $dateFrom, $dateTo, $dateType, $excludedCompanyIds
         );
         $queryText = "SELECT * FROM ({$source}) movement_data{$where}";
@@ -246,7 +231,6 @@ final class MovementRepository
     public function assignedExportRows(
         string $search,
         array $documentFilters,
-        string $movementTypeFilter,
         string $dateFrom,
         string $dateTo,
         string $dateType,
@@ -254,7 +238,7 @@ final class MovementRepository
     ): iterable {
         [$source, $where, $params, $order] = $this->listingQuery(
             'asignados', Movements::all()['asignados'], $search, $this->portal->walletId, $documentFilters,
-            $movementTypeFilter, $dateFrom, $dateTo, $dateType, $excludedCompanyIds, includeExportFields: true
+            $dateFrom, $dateTo, $dateType, $excludedCompanyIds, includeExportFields: true
         );
         $query = $this->pdo->prepare("SELECT id, client_id, cliente, empresa, monto, tipo_movimiento, banco, cuenta,
             referencia, fecha_banco, fecha_asignacion, fecha_captura, asigno, __detalle, __descripcion, __descripcion_detallada
@@ -405,7 +389,6 @@ final class MovementRepository
         string $view,
         bool $filterByClient = false,
         array $documentFilters = [],
-        string $movementTypeFilter = '',
         bool $includeExportFields = false
     ): array
     {
@@ -431,13 +414,7 @@ final class MovementRepository
         $assignedDocumentCondition = $documentConditions === []
             ? ''
             : ' AND ((' . implode(') OR (', $documentConditions) . '))';
-        $assignedMovementTypeCondition = match ($movementTypeFilter) {
-            'deposit' => " AND p.tipo_movimiento = 'Deposito'",
-            'withdrawal' => " AND p.tipo_movimiento = 'Retiro'",
-            default => '',
-        };
         $base = "SELECT p.id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
-                        client_balance.facturas_vivas AS pending_invoice_count,
                         CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED) AS company_id,
                         e.id AS registered_company_id,
                         EXISTS (
@@ -460,22 +437,17 @@ final class MovementRepository
                  LEFT JOIN bancos b ON b.id = c.nombre_corto
                  LEFT JOIN empresas e ON e.id = COALESCE(c.razon, p.empresa)
                  LEFT JOIN clientes cl ON cl.id = p.nombre
-                 LEFT JOIN (
-                     SELECT id_cliente, SUM(COALESCE(documentos_vivos, 0)) AS facturas_vivas
-                     FROM claves_cortas GROUP BY id_cliente
-                 ) client_balance ON client_balance.id_cliente = CAST(p.nombre AS UNSIGNED)
                  LEFT JOIN usuarios u ON u.id = p.usuario_asigna_fac{$accountStatementJoin}";
 
         return match ($view) {
             'asignados' => [
                 $base . ' WHERE ' . self::ASSIGNED_PAYMENT_CONDITION
-                    . $assignedDocumentCondition . $assignedMovementTypeCondition
+                    . $assignedDocumentCondition
                     . ($filterByClient ? '' : ' ORDER BY p.id DESC LIMIT 500'),
                 '`id` DESC',
             ],
             'cartera' => [
                 "SELECT p.id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
-                         client_balance.facturas_vivas AS pending_invoice_count,
                         CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED) AS company_id,
                         COALESCE(e.razon, p.empresa) AS empresa,
                         COALESCE(b.nombre_corto, p.nombre_corto) AS cuenta, p.monto,
@@ -490,10 +462,6 @@ final class MovementRepository
                  LEFT JOIN bancos b ON b.id = c.nombre_corto
                  LEFT JOIN empresas e ON e.id = COALESCE(c.razon, p.empresa)
                  LEFT JOIN clientes origin ON origin.id = p.cliente_origen_comision
-                  LEFT JOIN (
-                       SELECT id_cliente, SUM(COALESCE(documentos_vivos, 0)) AS facturas_vivas
-                       FROM claves_cortas GROUP BY id_cliente
-                  ) client_balance ON client_balance.id_cliente = CAST(p.nombre AS UNSIGNED)
                  WHERE COALESCE(p.saldo_acreditable, 0) <> 0
                    AND p.fecha_asignacion >= DATE_SUB(CURDATE(), INTERVAL 32 MONTH)
                    AND p.fecha_asignacion <= CURDATE()" . ($filterByClient ? '' : ' ORDER BY p.id DESC LIMIT 500'),

@@ -420,7 +420,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $movementKey === 'asignados' && ($_G
     $path = null;
     try {
         $rows = movement_repository()->assignedExportRows(
-            $movementSearch, $movementDocumentFilters, $movementTypeFilter,
+            $movementSearch, $movementDocumentFilters,
             $movementFrom, $movementTo, $movementDateType, $movementExcludedCompanies
         );
         $headers = [

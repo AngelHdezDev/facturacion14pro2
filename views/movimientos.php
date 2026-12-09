@@ -8,7 +8,7 @@
         $movementListsAll = false;
         $movementSupportsFullPagination = true;
         $movementHasAppliedFilter = $movementSearch !== '' || $movementFrom !== '' || $movementTo !== ''
-            || $movementDocumentFilters !== [] || $movementTypeFilter !== ''
+            || $movementDocumentFilters !== []
             || $movementExcludedCompanies !== [];
         if ($movementKey === 'asignados') {
             $movementPerPage = $documentPerPage;
@@ -33,15 +33,20 @@
             $movementPerPage,
             $movementClientId,
             $movementDocumentFilters,
-            $movementTypeFilter,
             $movementFrom,
             $movementTo,
             $movementDateType,
             $movementExcludedCompanies
         );
         $visibleMovementInvoices = $visibleMovementComplements = [];
+        $movementCompaniesWithPpd = [];
         if ($clientPortal !== null) {
             $rows = $movementResult['rows'] ?? [];
+            if ($movementKey === 'asignados') {
+                $movementCompaniesWithPpd = array_flip(payment_complement_repository()->companyIdsWithAvailableInvoices(
+                    $movementClientId, array_column($rows, 'registered_company_id')
+                ));
+            }
             $visibleMovementInvoices = $movementAccess->visibleDocumentCompanies('factura', array_merge(
                 array_column($rows, 'id_factura'),
                 array_column($rows, 'matched_invoice_id')
@@ -55,7 +60,6 @@
             'client' => $movementClient['id'] ?? null,
             'q' => $movementSearch !== '' ? $movementSearch : null,
             'doc_filter' => $movementKey === 'asignados' ? ($movementDocumentFilters[0] ?? '') : null,
-            'movement_type' => $movementTypeFilter ?: null,
             'company_exclude' => $movementExcludedCompanies ?: null,
             'from' => $movementFrom ?: null,
             'to' => $movementTo ?: null,
@@ -110,7 +114,6 @@
                 <div><p class="eyebrow">Movimientos</p><h2><?= number_format((int) $movementResult['total']) ?> movimientos</h2><p class="panel-copy"><?= $movementListsAll ? 'Total de movimientos pendientes' : ($movementSupportsFullPagination ? 'Total de resultados encontrados' : 'Resultados de la página actual') ?></p></div>
                 <form method="get" id="movementListFilters" class="search<?= $movementKey === 'asignados' ? ' movement-filter-toolbar' : '' ?>"<?= $movementHasVisibleSearch ? ' data-visible-movement-search' : '' ?><?= $movementListsAll ? ' data-local-movement-search' : '' ?>>
                     <input type="hidden" name="movement" value="<?= e($movementKey) ?>">
-                    <?php if ($movementTypeFilter !== '' && $movementDocumentFilters === []): ?><input type="hidden" name="movement_type" value="<?= e($movementTypeFilter) ?>"><?php endif; ?>
                     <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
                     <fieldset class="movement-date-type">
@@ -151,13 +154,11 @@
                                 <?php foreach ($movementDocumentFilterLabels as $filterValue => $filterLabel): ?>
                                     <label>
                                         <input type="radio" name="doc_filter" value="<?= e($filterValue) ?>"
-                                            <?= ($movementDocumentFilters[0] ?? '') === $filterValue ? 'checked' : '' ?>
-                                            <?= $filterValue !== '' && $movementTypeFilter === 'withdrawal' ? 'disabled' : '' ?>>
+                                            <?= ($movementDocumentFilters[0] ?? '') === $filterValue ? 'checked' : '' ?>>
                                         <span><?= e($filterLabel) ?></span>
                                     </label>
                                 <?php endforeach; ?>
                             </div>
-                            <small>Los filtros Con documento y Sin documento se aplican solo a depósitos.</small>
                         </fieldset>
                     <?php endif; ?>
                     <?php if ($movementKey !== 'asignados' && $movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>
@@ -206,8 +207,6 @@
                                 $movementComplementId = 0;
                             }
                         }
-                        $movementPendingInvoiceCount = max(0, (int) ($row['pending_invoice_count'] ?? 0));
-                        $movementClientHasPendingInvoices = $movementPendingInvoiceCount > 0;
                         $canAccessMovementCompany = isset($movementActionCompanies[(int) ($row['company_id'] ?? 0)]);
                         $canIssueForMovement = $movementKey === 'asignados'
                             ? (int) ($row['registered_company_id'] ?? 0) > 0
@@ -219,38 +218,24 @@
                         if ($movementKey === 'asignados') {
                             $movementCreateQuery['movement_company'] = (int) ($row['company_id'] ?? 0);
                         }
-                        ?>
-                        <?php $canCreateMovementComplement = $canIssueForMovement
+                        $movementCanIssueDocument = $canIssueForMovement
                             && !$isWithdrawalMovement
                             && (string) ($row['status'] ?? '') === 'asignado'
-                            && abs((float) ($row['monto'] ?? 0)) > 0.005
                             && (int) ($row['client_id'] ?? 0) > 0
-                            && (int) ($row['company_id'] ?? 0) > 0
+                            && $movementCompanyIdForRow > 0
                             && !$hasStoredMovementDocument
-                            && $matchedMovementInvoiceId <= 0; ?>
-                        <?php
+                            && $matchedMovementInvoiceId <= 0;
+                        $hasPendingMovementPpd = isset($movementCompaniesWithPpd[$movementCompanyIdForRow]);
+                        $canCreateMovementComplement = $movementCanIssueDocument
+                            && abs((float) ($row['monto'] ?? 0)) > 0.005
+                            && ($movementKey !== 'asignados' || $hasPendingMovementPpd);
+
                         $movementBankDate = substr(trim((string) ($row['fecha_banco'] ?? '')), 0, 10);
                         $bankDate = DateTimeImmutable::createFromFormat('!Y-m-d', $movementBankDate);
                         $movementFromPriorMonth = $movementKey === 'asignados'
                             && $bankDate !== false && $bankDate->format('Y-m-d') === $movementBankDate
                             && $movementBankDate < $movementMonthStart;
-                        $canCreateMovementInvoice = $canIssueForMovement
-                            && !$movementFromPriorMonth
-                            && !$isWithdrawalMovement
-                            && (string) ($row['status'] ?? '') === 'asignado'
-                            && (int) ($row['client_id'] ?? 0) > 0
-                            && (int) ($row['company_id'] ?? 0) > 0
-                            && !$hasStoredMovementDocument
-                            && $matchedMovementInvoiceId <= 0;
-                        $movementComplementUnavailableWithoutDocuments = $canIssueForMovement
-                            && !$isWithdrawalMovement
-                            && (string) ($row['status'] ?? '') === 'asignado'
-                            && abs((float) ($row['monto'] ?? 0)) > 0.005
-                            && (int) ($row['client_id'] ?? 0) > 0
-                            && (int) ($row['company_id'] ?? 0) > 0
-                            && !$hasStoredMovementDocument
-                            && $matchedMovementInvoiceId <= 0
-                            && !$movementClientHasPendingInvoices;
+                        $canCreateMovementInvoice = $movementCanIssueDocument && !$movementFromPriorMonth;
                         $hasMovementContextMenu = !$isWithdrawalMovement
                             && ($displayMovementInvoiceId > 0
                                 || $movementComplementId > 0
@@ -357,8 +342,6 @@
                                                 <?php endif; ?>
                                                 <?php if ($canCreateMovementComplement): ?>
                                                     <a data-record-action data-action-label="Hacer complemento" data-action-icon="receipt" href="?<?= e(http_build_query(['complement' => 'create'] + $movementCreateQuery)) ?>">Hacer complemento</a>
-                                                <?php elseif ($movementComplementUnavailableWithoutDocuments): ?>
-                                                    <button type="button" disabled data-record-action data-action-disabled data-action-label="Hacer complemento (Sin documentos)" data-action-icon="receipt">Hacer complemento (Sin documentos)</button>
                                                 <?php endif; ?>
                                             <?php endif; ?>
                                         </div>
@@ -371,6 +354,7 @@
                                             $matchedMovementInvoiceId > 0 => 'El movimiento coincide con una factura que no está disponible para tu cuenta.',
                                             (string) ($row['status'] ?? '') !== 'asignado' => 'El movimiento debe estar asignado para facturarlo.',
                                             (int) ($row['client_id'] ?? 0) <= 0 => 'El movimiento no tiene una cartera válida.',
+                                            $movementFromPriorMonth && !$hasPendingMovementPpd => 'La empresa no tiene facturas PPD con saldo pendiente en esta cartera.',
                                             default => 'Tu cuenta no tiene permiso para emitir documentos desde este movimiento.',
                                         };
                                         ?>
