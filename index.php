@@ -389,7 +389,7 @@ $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $requestedPaymentMethod = $_GET['payment_method'] ?? '';
 $invoicePaymentMethod = in_array($requestedPaymentMethod, ['PPD', 'PUE'], true) ? $requestedPaymentMethod : '';
-$invoicePaymentStatusOptions = ['' => 'Todas', 'settled' => 'Liquidadas', 'pending' => 'Pendientes', 'no_payments' => 'Sin pagos'];
+$invoicePaymentStatusOptions = ['' => 'Todas', 'settled' => 'Liquidadas', 'no_payments' => 'Sin pagos'];
 $requestedPaymentStatus = $_GET['payment_status'] ?? '';
 $invoicePaymentStatus = is_string($requestedPaymentStatus) && isset($invoicePaymentStatusOptions[$requestedPaymentStatus])
     ? $requestedPaymentStatus : '';
@@ -871,6 +871,21 @@ $pageTitle = match (true) {
     $complementModule => 'Complementos de pago',
     default => $movement['label'] ?? $movements['asignados']['label'],
 };
+$captureMovementId = $movementKey === 'asignados' ? filter_var($_GET['capture_movement'] ?? null, FILTER_VALIDATE_INT) : false;
+$captureReturnQuery = $captureMovementId > 0 ? array_intersect_key($_GET, array_flip([
+    'movement', 'client', 'q', 'doc_filter', 'movement_type', 'company_exclude', 'from', 'to', 'date_type', 'per_page', 'page',
+])) : [];
+[$backUrl, $backLabel] = match (true) {
+    $companyModule => [app_url(PORTAL_HOME), 'Volver a Facturas'],
+    $invoiceView === 'provider-upload' => ['?invoice=create', 'Volver a crear factura'],
+    $invoiceView === 'edit' => ['?invoice=list&pending=1', 'Volver'],
+    $movementReturnUrl !== null => [$movementReturnUrl, 'Volver a movimientos'],
+    $invoiceView === 'create' => ['?invoice=list', 'Volver'],
+    $invoiceView === 'complements' => ['?invoice=list', 'Volver a facturas'],
+    in_array($complementView, ['create', 'detail'], true) => ['?complement=list', 'Volver'],
+    $captureReturnQuery !== [] => ['?' . http_build_query($captureReturnQuery), 'Volver al listado'],
+    default => [null, ''],
+};
 $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(current_operator_id()) : [];
 ?>
 <!doctype html>
@@ -894,22 +909,21 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <header class="topbar portal-module-header">
         <div class="topbar-copy">
             <p class="eyebrow"><?php if ($companyModule): ?>Configuración / Empresa actual<?php elseif ($securityModule): ?>Seguridad de la cuenta<?php elseif ($movement): ?>Operación<?php else: ?><?= $invoiceView === 'list' ? 'Facturas / CFDI emitidos' : 'Facturación CFDI' ?><?php endif; ?></p>
-            <h1><?= e($pageTitle) ?></h1>
+            <div class="portal-module-title">
+                <h1><?= e($pageTitle) ?></h1>
+                <?php if ($backUrl !== null): ?>
+                    <a class="button portal-module-back" href="<?= e($backUrl) ?>"><?= e($backLabel) ?></a>
+                <?php endif; ?>
+            </div>
             <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
         </div>
-        <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
-            <?php if ($companyModule): ?>
-                <a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Volver a Facturas</a>
-            <?php elseif ($invoiceView === 'provider-upload'): ?>
-                <a class="button" href="?invoice=create">Volver a crear factura</a>
-            <?php else: ?>
+        <?php if (!$companyModule && $invoiceView !== 'provider-upload'): ?>
+            <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
                 <?php $showInvoiceFromMovement = $invoiceView === 'list' && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
-                <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Facturar desde movimiento</a><?php endif; ?>
+                <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Documento desde movimiento</a><?php endif; ?>
                 <?php if ($hasWallet && $complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
-                <?php if ($movementReturnUrl !== null): ?>
-                    <a class="button" href="<?= e($movementReturnUrl) ?>">Volver a movimientos</a>
-                <?php elseif (!$showInvoiceFromMovement && $hasWallet && $movementKey !== 'asignados'): ?>
+                <?php if ($movementReturnUrl === null && !$showInvoiceFromMovement && $hasWallet && $movementKey !== 'asignados'): ?>
                     <a class="button" href="?movement=asignados"><?= e($movements['asignados']['label']) ?></a>
                 <?php endif; ?>
                 <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
@@ -917,8 +931,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <?php elseif ($complementView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?complement=create">+ Nuevo complemento</a>
                 <?php endif; ?>
-            <?php endif; ?>
-        </nav>
+            </nav>
+        <?php endif; ?>
     </header>
 
     <?php if ($hasWallet): ?>
@@ -1064,7 +1078,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/ui-motion.js"></script>
 <script src="assets/movement-highlights.js"></script>
 <script src="assets/global-search.js"></script>
-<script src="assets/searchable-select.js"></script>
+<script src="assets/searchable-select.js?v=<?= e(filemtime(APP_ROOT . '/assets/searchable-select.js')) ?>"></script>
 <script src="assets/portal.js?v=<?= e(filemtime(APP_ROOT . '/assets/portal.js')) ?>"></script>
 <?php if (in_array($invoiceView, ['list', 'complements'], true)): ?>
     <script src="assets/invoice-list.js?v=<?= e(filemtime(APP_ROOT . '/assets/invoice-list.js')) ?>"></script>

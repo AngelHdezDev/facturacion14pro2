@@ -461,7 +461,7 @@
         uploadForm?.addEventListener('submit', () => {
             uploadForm.elements.namedItem('provider_company_id').value = invoiceCompany.value;
             const data = new FormData(invoiceForm);
-            const fields = ['tipo_factura', 'method_id', 'form_id', 'use_id', 'currency_id', 'voucher_type', 'status_payment', 'retention', 'receiver_id', 'payment_id'];
+            const fields = ['tipo_factura', 'method_id', 'form_id', 'use_id', 'currency_id', 'voucher_type', 'retention', 'receiver_id', 'payment_id'];
             const draft = Object.fromEntries(fields.map((field) => [field, data.get(field)]));
             const quantities = data.getAll('quantity[]');
             const prices = data.getAll('unit_price[]');
@@ -507,7 +507,6 @@
     const invoicePrefilledPayment = invoiceForm?.querySelector('[data-invoice-prefilled-payment]');
     const invoicePaymentContext = invoiceForm?.querySelector('[data-invoice-payment-context]');
     const invoiceVoucherType = document.getElementById('invoiceVoucherType');
-    const invoicePaymentStatus = document.getElementById('invoicePaymentStatus');
     const invoiceAdvancedFields = Array.from(document.querySelectorAll('[data-invoice-advanced]'));
     const invoiceRetention = document.getElementById('invoiceRetention');
     const importInvoiceCapture = document.getElementById('importInvoiceCapture');
@@ -757,18 +756,17 @@
         if (!invoicePaymentForm || !invoiceTypeSwitch) return;
         const complete = invoiceTypeSwitch.checked;
         const method = invoiceMethod.selectedOptions[0]?.dataset.code;
-        const isDeferred = method === 'PPD';
+        const isDeferred = complete && method === 'PPD';
         if (invoiceManualPayment) {
-            invoiceManualPayment.disabled = !complete || isDeferred;
-            invoiceManualPayment.closest('label').hidden = invoiceManualPayment.disabled;
+            invoiceManualPayment.disabled = isDeferred;
+            invoiceManualPayment.closest('label').hidden = isDeferred;
             if (isDeferred) invoiceManualPayment.value = '';
         }
         if (invoicePrefilledPayment) invoicePrefilledPayment.disabled = isDeferred;
         if (invoicePaymentContext) invoicePaymentContext.hidden = isDeferred;
-        const requiresUndefinedForm = complete && isDeferred;
-        invoicePaymentForm.disabled = requiresUndefinedForm;
-        invoiceFixedPaymentForm.disabled = !requiresUndefinedForm;
-        if (requiresUndefinedForm) {
+        invoicePaymentForm.disabled = isDeferred;
+        invoiceFixedPaymentForm.disabled = !isDeferred;
+        if (isDeferred) {
             invoicePaymentFormField.title = 'Las facturas con método PPD solo admiten la forma de pago 99 · Por definir.';
         } else {
             invoicePaymentFormField.removeAttribute('title');
@@ -778,7 +776,7 @@
             const code = option.dataset.code;
             option.disabled = !complete && ['30', '99'].includes(code);
         });
-        if (requiresUndefinedForm) {
+        if (isDeferred) {
             paymentFormBeforePpd ??= invoicePaymentForm.value;
             invoicePaymentForm.value = options.find((option) => option.dataset.code === '99')?.value || '';
             invoiceFixedPaymentForm.value = invoicePaymentForm.value;
@@ -809,7 +807,6 @@
             selectInvoiceCode(invoiceUse, 'G03');
             selectInvoiceCode(invoiceCurrency, 'MXN');
             if (invoiceVoucherType) invoiceVoucherType.value = 'I';
-            if (invoicePaymentStatus) invoicePaymentStatus.value = 'Pagado';
             if (invoiceRetention) invoiceRetention.value = 'No';
         }
         syncInvoicePaymentFields();
@@ -1016,7 +1013,6 @@
         invoiceUse.value = String(invoiceFormState.use_id ?? '');
         invoiceCurrency.value = String(invoiceFormState.currency_id ?? '');
         invoiceVoucherType.value = invoiceFormState.voucher_type || 'I';
-        invoicePaymentStatus.value = invoiceFormState.status_payment || 'Pagado';
         invoiceRetention.value = invoiceFormState.retention === 'Si' ? 'Si' : 'No';
         if (invoiceManualPayment && providerDraft) invoiceManualPayment.value = providerDraft.payment_id ?? '';
     }

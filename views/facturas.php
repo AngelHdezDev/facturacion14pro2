@@ -44,7 +44,7 @@
                 <input type="hidden" name="stamp_submission" value="<?= e(bin2hex(random_bytes(16))) ?>">
                 <input type="hidden" name="tipo_factura" id="invoiceType" value="sencilla">
                 <section class="panel invoice-form-panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Datos fiscales</p><h2>Emisor y receptor</h2></div><div class="invoice-heading-actions"><label class="invoice-type-switch"><span><small>Tipo de factura</small><strong id="invoiceTypeLabel">Factura sencilla</strong></span><input type="checkbox" id="invoiceTypeSwitch" role="switch" aria-describedby="invoiceTypeHint"><i aria-hidden="true"></i></label><a class="button" href="<?= e($isEditingInvoice ? '?invoice=list&pending=1' : ($movementReturnUrl ?? '?invoice=list')) ?>">Volver</a></div></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Datos fiscales</p><h2>Emisor y receptor</h2></div><div class="invoice-heading-actions"><label class="invoice-type-switch"><span><small>Tipo de factura</small><strong id="invoiceTypeLabel">Factura sencilla</strong></span><input type="checkbox" id="invoiceTypeSwitch" role="switch" aria-describedby="invoiceTypeHint"><i aria-hidden="true"></i></label></div></div>
                     <p class="invoice-type-hint" id="invoiceTypeHint">Ingreso en MXN · PUE · G03 · Sin retenciones</p>
                     <div class="form-grid invoice-header-grid">
                         <label class="field"><span>Empresa emisora *</span><select name="company_id" id="invoiceCompany" required<?= $isEditingInvoice ? ' disabled' : '' ?>><option value="">Seleccionar…</option><?php foreach ($invoiceData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
@@ -57,16 +57,31 @@
                         <label class="field" data-invoice-advanced hidden><span>Método de pago *</span><select name="method_id" id="invoiceMethod" required><?php foreach ($invoiceData['methods'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(strtoupper(trim((string) $item['clave']))) ?>" <?= strtoupper(trim((string) $item['clave'])) === 'PUE' ? 'selected' : '' ?>><?= e($item['clave']) ?> · <?= e($item['metodo_pago']) ?></option><?php endforeach; ?></select></label>
                         <label class="field" id="invoicePaymentFormField"><span>Forma de pago *</span><select name="form_id" id="invoicePaymentForm" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['forms'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(str_pad(trim((string) $item['clave']), 2, '0', STR_PAD_LEFT)) ?>" <?= (int) $item['clave'] === 3 ? 'selected' : '' ?>><?= e(str_pad((string) $item['clave'], 2, '0', STR_PAD_LEFT)) ?> · <?= e($item['forma_pago']) ?></option><?php endforeach; ?></select></label>
                         <input type="hidden" name="form_id" id="invoiceFixedPaymentForm" disabled>
-                        <label class="field" data-invoice-advanced hidden><span>Uso CFDI *</span><select name="use_id" id="invoiceUse" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['uses'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(strtoupper(trim((string) $item['cod_sat']))) ?>" <?= strtoupper(trim((string) $item['cod_sat'])) === 'G03' ? 'selected' : '' ?>><?= e($item['cod_sat']) ?> · <?= e($item['uso_cfdi']) ?></option><?php endforeach; ?></select></label>
+                        <label class="field" data-invoice-advanced hidden>
+                            <span>Uso CFDI *</span>
+                            <select name="use_id" id="invoiceUse" required>
+                                <option value="">Seleccionar…</option>
+                                <?php foreach ($invoiceData['uses'] as $item):
+                                    $useCode = strtoupper(trim((string) $item['cod_sat']));
+                                    $useDescription = trim((string) $item['uso_cfdi']);
+                                    if ($useCode !== '') {
+                                        $codePrefix = '/^(?:' . preg_quote($useCode, '/') . '(?:[\s·.:–—-]+|$))+/iu';
+                                        $useDescription = preg_replace($codePrefix, '', $useDescription) ?? $useDescription;
+                                    }
+                                    ?>
+                                    <option value="<?= e($item['id']) ?>" data-code="<?= e($useCode) ?>"<?= $useCode === 'G03' ? ' selected' : '' ?>><?= e(trim($useCode . ' ' . $useDescription)) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
                         <label class="field" data-invoice-advanced hidden><span>Moneda *</span><select name="currency_id" id="invoiceCurrency" required><?php foreach ($invoiceData['currencies'] as $item): $currencyCode = strtoupper(trim((string) $item['clave_moneda'])); ?><option value="<?= e($item['id']) ?>" data-code="<?= e($currencyCode) ?>" <?= $currencyCode === 'MXN' ? 'selected' : '' ?>><?= e($item['clave_moneda']) ?> · <?= e($item['moneda']) ?></option><?php endforeach; ?></select></label>
                         <label class="field" data-invoice-advanced hidden><span>Tipo de comprobante *</span><select name="voucher_type" id="invoiceVoucherType" required><option value="I">Ingreso</option><option value="E">Egreso</option><option value="T">Traslado</option><option value="N">Nómina</option><option value="P">Pago</option></select></label>
-                        <label class="field" data-invoice-advanced hidden><span>Estatus de pago *</span><select name="status_payment" id="invoicePaymentStatus"><option value="Pagado">Pagado</option><option value="No Pagado">No pagado</option></select></label>
+                        <label class="field" data-invoice-advanced hidden><span>Estatus de pago</span><select disabled><option>Pagado</option></select></label>
                         <label class="field" data-invoice-advanced hidden><span>Retención de IVA 4%</span><select name="retention" id="invoiceRetention"><option value="No">No</option><option value="Si">Sí</option></select></label>
                         <?php if (!$isEditingInvoice && $invoicePaymentPrefill): ?>
                             <input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>" data-invoice-prefilled-payment>
                         <?php elseif (!$isEditingInvoice): ?>
-                            <label class="field" data-invoice-advanced hidden><span>Pago asociado</span><select name="payment_id" id="invoiceManualPayment" disabled>
-                                <option value="">Sin movimiento asociado</option>
+                            <label class="field"><span>Pago asociado</span><select name="payment_id" id="invoiceManualPayment">
+                                <option value="" data-exclude-from-count>Sin movimiento asociado</option>
                                 <?php foreach (invoice_repository()->availablePaymentMovements($invoiceInitialClientId) as $movementOption): ?>
                                     <option value="<?= e($movementOption['id']) ?>"><?= e(implode(' · ', array_filter([
                                         '#' . $movementOption['id'],
@@ -142,10 +157,10 @@
         <?php elseif ($invoiceView === 'complements'): ?>
             <?php $invoiceComplements = invoice_repository()->associatedComplements((int) ($id ?? 0)); ?>
             <?php if (!$invoiceComplements): ?>
-                <section class="panel"><div class="empty">No se encontró la factura solicitada. <a href="?invoice=list">Volver al listado</a></div></section>
+                <section class="panel"><div class="empty">No se encontró la factura solicitada.</div></section>
             <?php else: ?>
                 <section class="panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Factura #<?= e($invoiceComplements['id']) ?></p><h2><?= e(($invoiceComplements['serie'] ?? '') . ($invoiceComplements['folio'] ?? '')) ?></h2><p class="panel-copy"><?= e($invoiceComplements['uuid'] ?: 'Factura sin UUID') ?></p></div><a class="button" href="?invoice=list">Volver a facturas</a></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Factura #<?= e($invoiceComplements['id']) ?></p><h2><?= e(($invoiceComplements['serie'] ?? '') . ($invoiceComplements['folio'] ?? '')) ?></h2><p class="panel-copy"><?= e($invoiceComplements['uuid'] ?: 'Factura sin UUID') ?></p></div></div>
                     <dl class="complement-detail-grid">
                         <div><dt>Empresa emisora</dt><dd><?= e($invoiceComplements['empresa']) ?></dd></div><div><dt>Cliente</dt><dd><?= e($invoiceComplements['cliente']) ?></dd></div>
                         <div><dt>Clave corta / receptor</dt><dd><?= e($invoiceComplements['clave_corta']) ?><small><?= e($invoiceComplements['receptor']) ?></small></dd></div><div><dt>Complementos asociados</dt><dd data-complement-sat-count><?= $invoiceComplements['complements'] ? '—' : '0' ?></dd></div>

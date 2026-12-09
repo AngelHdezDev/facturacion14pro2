@@ -35,7 +35,7 @@
                 <?php if ($invoiceComplementContext): ?><input type="hidden" name="source_invoice_id" value="<?= e($complementPrefill['id']) ?>"><?php endif; ?>
                 <?php if ($paymentComplementContext): ?><input type="hidden" name="payment_id" value="<?= e($complementPaymentPrefill['id']) ?>"><?php endif; ?>
                 <section class="panel invoice-form-panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Datos del pago</p><h2>Emisor y receptor</h2></div><a class="button" href="<?= e($movementReturnUrl ?? '?complement=list') ?>">Volver</a></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Datos del pago</p><h2>Emisor y receptor</h2></div></div>
                     <div class="form-grid invoice-header-grid">
                         <label class="field"><span>Empresa emisora *</span><select name="company_id" id="complementCompany" required><option value=""><?= $complementData['companies'] === [] ? ($paymentComplementContext ? 'No hay empresas con PPD pendientes ni coincidencias por importe' : 'No hay empresas con facturas PPD pendientes') : 'Seleccionar…' ?></option><?php foreach ($complementData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Razón social / clave corta *</span>
@@ -53,7 +53,7 @@
                             <label class="field"><span>Monto máximo disponible</span><input type="text" value="<?= e(report_value($complementPaymentPrefill['maximum'], 'money')) ?>" readonly aria-readonly="true" data-complement-payment-maximum-value></label>
                         <?php else: ?>
                             <label class="field"><span>Movimiento de pago</span><select name="payment_id">
-                                <option value="">Sin movimiento asociado</option>
+                                <option value="" data-exclude-from-count>Sin movimiento asociado</option>
                                 <?php foreach (payment_complement_repository()->availablePaymentMovements($complementInitialClientId) as $movementOption): ?>
                                     <option value="<?= e($movementOption['id']) ?>"><?= e(implode(' · ', array_filter([
                                         '#' . $movementOption['id'],
@@ -85,11 +85,11 @@
         <?php elseif ($complementView === 'detail'): ?>
             <?php $complement = payment_complement_repository()->find((int) ($id ?? 0)); ?>
             <?php if (!$complement): ?>
-                <section class="panel"><div class="empty">No se encontró el complemento solicitado. <a href="?complement=list">Volver al listado</a></div></section>
+                <section class="panel"><div class="empty">No se encontró el complemento solicitado.</div></section>
             <?php else: ?>
                 <section class="report-intro"><p>Relación fiscal y aplicación del pago a sus facturas PPD.</p><span class="operation-badge"><?= e(trim((string) ($complement['uuid'] ?? '')) !== '' ? 'Timbrado' : 'Pendiente de timbrado') ?></span></section>
                 <section class="panel">
-                    <div class="panel-heading"><div><p class="eyebrow">Complemento #<?= e($complement['id']) ?></p><h2><?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?></h2><p class="panel-copy"><?= e($complement['uuid'] ?: 'Aún no tiene UUID fiscal') ?></p></div><div class="panel-actions"><?php if (trim((string) ($complement['uuid'] ?? '')) === ''): ?><?php if ($clientPortal->canIssue((int) $complement['razon'])): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($complement['id']) ?>"><button type="submit" class="button primary">Timbrar complemento</button></form><?php endif; ?><?php else: ?><button type="button" class="button primary" data-complement-email-trigger data-complement-id="<?= e($complement['id']) ?>" data-complement-folio="<?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?>" data-complement-email="<?= e($complement['cliente_correo'] ?? '') ?>">Enviar a otro correo</button><?php endif; ?><a class="button" href="?complement=list">Volver</a></div></div>
+                    <div class="panel-heading"><div><p class="eyebrow">Complemento #<?= e($complement['id']) ?></p><h2><?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?></h2><p class="panel-copy"><?= e($complement['uuid'] ?: 'Aún no tiene UUID fiscal') ?></p></div><div class="panel-actions"><?php if (trim((string) ($complement['uuid'] ?? '')) === ''): ?><?php if ($clientPortal->canIssue((int) $complement['razon'])): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($complement['id']) ?>"><button type="submit" class="button primary">Timbrar complemento</button></form><?php endif; ?><?php else: ?><button type="button" class="button primary" data-complement-email-trigger data-complement-id="<?= e($complement['id']) ?>" data-complement-folio="<?= e(($complement['serie'] ?? 'P') . ($complement['folio'] ?? '')) ?>" data-complement-email="<?= e($complement['cliente_correo'] ?? '') ?>">Enviar a otro correo</button><?php endif; ?></div></div>
                     <dl class="complement-detail-grid">
                         <div><dt>Empresa emisora</dt><dd><?= e($complement['empresa'] ?: '—') ?></dd></div><div><dt>Cliente</dt><dd><?= e($complement['cliente'] ?: '—') ?></dd></div>
                         <div><dt>Receptor</dt><dd><?= e($complement['receptor'] ?: '—') ?><small><?= e($complement['rfc'] ?: '') ?></small></dd></div><div><dt>Forma de pago</dt><dd><?= e(trim((string) ($complement['forma_pago'] ?? '—'))) ?></dd></div>

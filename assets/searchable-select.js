@@ -31,6 +31,7 @@
             index,
             label,
             group,
+            countable: !option.hasAttribute('data-exclude-from-count'),
             disabled: option.disabled || option.parentElement?.disabled === true,
             search: normalize([label, option.value, group, extra].join(' ')),
         };
@@ -125,9 +126,10 @@
             const render = () => {
                 const term = normalize(search.value);
                 const options = optionData(select).filter((option) => option.search.includes(term));
+                const visibleOptions = options.slice(0, limit);
                 list.replaceChildren();
                 let currentGroup = null;
-                options.slice(0, limit).forEach((option) => {
+                visibleOptions.forEach((option) => {
                     if (option.group && option.group !== currentGroup) {
                         const group = document.createElement('div');
                         group.className = 'search-select-group';
@@ -155,10 +157,13 @@
                     }
                     list.appendChild(item);
                 });
-                const available = options.filter((option) => !option.disabled).length;
+                const countedOptions = options.filter((option) => option.countable);
+                const found = countedOptions.length;
+                const available = countedOptions.filter((option) => !option.disabled).length;
+                const shown = visibleOptions.filter((option) => option.countable).length;
                 status.textContent = options.length === 0
                     ? 'No se encontraron opciones con ese criterio.'
-                    : `${options.length} opción${options.length === 1 ? '' : 'es'} encontrada${options.length === 1 ? '' : 's'} · ${available} disponible${available === 1 ? '' : 's'}${options.length > limit ? ` · mostrando las primeras ${limit}` : ''}`;
+                    : `${found} ${found === 1 ? 'opción encontrada' : 'opciones encontradas'} · ${available} disponible${available === 1 ? '' : 's'}${shown < found ? ` · mostrando las primeras ${shown}` : ''}`;
                 if (term === '') list.querySelector('[aria-selected="true"]')?.scrollIntoView({block: 'nearest'});
             };
 

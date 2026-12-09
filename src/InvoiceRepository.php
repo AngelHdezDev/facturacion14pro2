@@ -554,14 +554,13 @@ final class InvoiceRepository
         $useId = (int) ($input['use_id'] ?? 0);
         $currencyId = (int) ($input['currency_id'] ?? 0);
         $paymentId = (int) ($input['payment_id'] ?? 0);
-        $statusPayment = (string) ($input['status_payment'] ?? 'Pagado');
+        $statusPayment = 'Pagado';
         $voucherType = (string) ($input['voucher_type'] ?? 'I');
         $retention = (string) ($input['retention'] ?? 'No');
         if ($invoiceType === 'sencilla') {
             $methodId = $this->catalogIdByCode('metodos_pago', 'clave', 'PUE');
             $useId = $this->catalogIdByCode('catalogo_usos_cfdi', 'cod_sat', 'G03');
             $currencyId = $this->catalogIdByCode('catalogo_monedas', 'clave_moneda', 'MXN');
-            $statusPayment = 'Pagado';
             $voucherType = 'I';
             $retention = 'No';
         } elseif ($this->catalogCodeById('metodos_pago', 'clave', $methodId) === 'PPD') {
@@ -572,7 +571,7 @@ final class InvoiceRepository
         if ($movementPaymentId !== null && $paymentId !== $movementPaymentId) {
             throw new RuntimeException('La acción debe corresponder al depósito seleccionado.');
         }
-        if (!in_array($statusPayment, ['Pagado', 'No Pagado'], true) || !in_array($voucherType, ['I', 'E', 'T', 'N', 'P'], true) || !in_array($retention, ['No', 'Si'], true)) {
+        if (!in_array($voucherType, ['I', 'E', 'T', 'N', 'P'], true) || !in_array($retention, ['No', 'Si'], true)) {
             throw new RuntimeException('La configuración fiscal contiene valores no permitidos.');
         }
         foreach (['empresa' => [$companyId, 'empresas'], 'cliente' => [$clientId, 'clientes'], 'método' => [$methodId, 'metodos_pago'], 'forma' => [$formId, 'formas_pago'], 'uso CFDI' => [$useId, 'catalogo_usos_cfdi'], 'moneda' => [$currencyId, 'catalogo_monedas']] as $label => [$id, $table]) {

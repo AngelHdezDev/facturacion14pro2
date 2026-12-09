@@ -65,7 +65,6 @@
         $movementCurrentQuery = $movementPaginationQuery + ['page' => $movementResult['page']];
         $movementReturnQuery = http_build_query($movementCurrentQuery);
         $movementMonthStart = date('Y-m-01');
-        $captureMovementId = $movementKey === 'asignados' ? filter_var($_GET['capture_movement'] ?? null, FILTER_VALIDATE_INT) : false;
         $bankCapture = $captureMovementId > 0 ? movement_repository()->bankCaptureForMovement($captureMovementId) : null;
         $movementPageNumbers = [];
         if ($movementKey !== 'asignados' && $movementSupportsFullPagination && $movementPerPageValue !== 'all' && $movementResult) {
@@ -91,7 +90,6 @@
             <section class="panel" id="captura-bancaria">
                 <div class="panel-heading">
                     <h2><?= $bankCapture ? 'Captura bancaria #' . e($bankCapture['id']) : 'Captura bancaria no disponible' ?></h2>
-                    <a class="button" href="?<?= e($movementReturnQuery) ?>">Volver al listado</a>
                 </div>
                 <?php if ($bankCapture): ?>
                     <div class="table-wrap"><table class="movement-table">

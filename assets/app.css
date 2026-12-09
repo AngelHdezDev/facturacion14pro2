@@ -11724,6 +11724,19 @@ main::before {
     background: #dbe2e8;
 }
 
+.portal-module-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.portal-module-back {
+    flex: none;
+    max-width: 50%;
+    text-align: center;
+    white-space: normal;
+}
+
 @media (max-width: 690px) {
     .portal-page .portal-module-header {
         align-items: flex-start;
