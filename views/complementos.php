@@ -7,6 +7,10 @@
             $depositAmount = $complementPaymentPrefill['movement_amount'] ?? null;
             $complementData = payment_complement_repository()->formData($complementInitialClientId, $depositAmount);
             $complementInitialCompanyId = (int) ($complementHeaderPrefill['company_id'] ?? 0);
+            if ($paymentComplementContext) {
+                $complementData['companies'] = array_values(array_filter($complementData['companies'],
+                    static fn (array $company): bool => (int) $company['id'] === $complementInitialCompanyId));
+            }
             if (!in_array($complementInitialCompanyId, array_map('intval', array_column($complementData['companies'], 'id')), true)) {
                 $complementInitialCompanyId = !$complementHeaderPrefill && count($complementData['companies']) === 1 ? (int) $complementData['companies'][0]['id'] : 0;
             }
@@ -52,17 +56,9 @@
                             <label class="field"><span>Movimiento de pago</span><input type="text" value="#<?= e($complementPaymentPrefill['id']) ?>" readonly aria-readonly="true"></label>
                             <label class="field"><span>Monto máximo disponible</span><input type="text" value="<?= e(report_value($complementPaymentPrefill['maximum'], 'money')) ?>" readonly aria-readonly="true" data-complement-payment-maximum-value></label>
                         <?php else: ?>
-                            <label class="field"><span>Movimiento de pago</span><select name="payment_id">
+                            <label class="field"><span>Movimiento de pago</span><select name="payment_id" id="complementManualPayment" aria-describedby="complementPaymentCatalogStatus" disabled>
                                 <option value="" data-exclude-from-count>Sin movimiento asociado</option>
-                                <?php foreach (payment_complement_repository()->availablePaymentMovements($complementInitialClientId) as $movementOption): ?>
-                                    <option value="<?= e($movementOption['id']) ?>"><?= e(implode(' · ', array_filter([
-                                        '#' . $movementOption['id'],
-                                        $movementOption['payment_date'] ? display_date($movementOption['payment_date']) : '',
-                                        $movementOption['empresa'],
-                                        report_value($movementOption['available'], 'money') . ' disponible',
-                                    ]))) ?></option>
-                                <?php endforeach; ?>
-                            </select></label>
+                            </select><small id="complementPaymentCatalogStatus" role="status"></small></label>
                         <?php endif; ?>
                     </div>
                     <?php if ($paymentComplementContext): ?><div class="complement-payment-context" role="note"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($complementPaymentPrefill['id']) ?> precargado</strong><p>Selecciona una empresa emisora autorizada para tu usuario. Disponible para aplicar: <b data-complement-payment-remaining><?= e(report_value($complementPaymentPrefill['maximum'], 'money')) ?></b>.</p></div></div><?php endif; ?>

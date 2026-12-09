@@ -269,11 +269,11 @@ final class PaymentComplementRepository
         return $this->findInvoice('f.id = :value', $id);
     }
 
-    public function availablePaymentMovements(int $clientId): array
+    public function availablePaymentMovements(int $clientId, int $companyId): array
     {
         $this->portal?->assertWallet($clientId);
+        $this->portal?->assertCompanyInContext($companyId);
         $company = 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)';
-        $companyScope = $this->portal?->companyCondition($company) ?? '1 = 1';
         $query = $this->pdo->prepare("SELECT p.id, e.razon AS empresa,
                 DATE(COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_asignacion, p.fecha_captura)) AS payment_date,
                 ROUND(ABS(p.monto) - COALESCE(applied.total, 0), 2) AS available
@@ -292,9 +292,9 @@ final class PaymentComplementRepository
               AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
                   AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)
               AND ROUND(ABS(p.monto) - COALESCE(applied.total, 0), 2) > 0
-              AND {$companyScope}
+              AND {$company} = :company
             ORDER BY p.id DESC");
-        $query->execute(['client' => (string) $clientId]);
+        $query->execute(['client' => (string) $clientId, 'company' => $companyId]);
         return $query->fetchAll();
     }
 
@@ -539,8 +539,9 @@ final class PaymentComplementRepository
                 if (!$paymentRow) {
                     throw new RuntimeException('El movimiento de pago ya no está asignado o no está disponible.');
                 }
-                if ($movementCompanyId !== null && (int) $paymentRow['company_id'] !== $movementCompanyId) {
-                    throw new RuntimeException('El movimiento ya no pertenece a la empresa de esta operación.');
+                $paymentCompanyId = (int) $paymentRow['company_id'];
+                if ($paymentCompanyId !== $companyId || ($movementCompanyId !== null && $paymentCompanyId !== $movementCompanyId)) {
+                    throw new RuntimeException('El movimiento de pago no pertenece a la empresa emisora seleccionada.');
                 }
                 if (strcasecmp(trim((string) ($paymentRow['tipo_movimiento'] ?? '')), 'Retiro') === 0) {
                     throw new RuntimeException('Los retiros no se pueden relacionar con complementos de pago.');

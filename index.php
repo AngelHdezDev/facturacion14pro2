@@ -548,15 +548,9 @@ if ($invoiceModule && isset($_GET['data'])) {
         $data = match ((string) $_GET['data']) {
             'receivers' => invoice_repository()->receivers((int) ($_GET['client'] ?? 0), (int) ($_GET['company'] ?? 0)),
             'concepts' => invoice_repository()->concepts((int) ($_GET['company'] ?? 0)),
-            'payments' => array_map(static fn (array $movement): array => [
-                'id' => (int) $movement['id'],
-                'label' => implode(' · ', array_filter([
-                    '#' . $movement['id'],
-                    $movement['payment_date'] ? display_date($movement['payment_date']) : '',
-                    $movement['empresa'],
-                    report_value($movement['amount'], 'money'),
-                ])),
-            ], invoice_repository()->availablePaymentMovements((int) ($_GET['client'] ?? 0), (int) ($_GET['company'] ?? 0))),
+            'payments' => payment_movement_options(invoice_repository()->availablePaymentMovements(
+                (int) ($_GET['client'] ?? 0), (int) ($_GET['company'] ?? 0)
+            )),
             default => throw new RuntimeException('Catálogo de facturación desconocido.'),
         };
         echo json_encode(['ok' => true, 'data' => App\PortalText::repairValues($data)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
@@ -594,6 +588,9 @@ if ($complementModule && isset($_GET['data'])) {
                 (int) ($_GET['receiver_id'] ?? 0),
                 (int) ($_GET['payment_id'] ?? 0)
             ),
+            'payments' => payment_movement_options(payment_complement_repository()->availablePaymentMovements(
+                (int) ($_GET['client'] ?? 0), (int) ($_GET['company_id'] ?? 0)
+            )),
             default => throw new RuntimeException('Consulta de complementos desconocida.'),
         };
         echo json_encode(['ok' => true, 'data' => App\PortalText::repairValues($data)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);

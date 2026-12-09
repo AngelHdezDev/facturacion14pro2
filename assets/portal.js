@@ -986,49 +986,52 @@
         }
     };
 
-    let invoicePaymentRequest;
-    const loadInvoicePayments = async (preferredPaymentId = '') => {
-        if (!invoiceManualPayment) {
-            if (invoicePrefilledPayment) syncInvoicePaymentFields();
-            return;
-        }
-        invoicePaymentRequest?.abort();
-        invoiceManualPayment.options.length = 1;
-        invoiceManualPayment.value = '';
-        syncInvoicePaymentFields();
-        const companyId = invoiceCompany.value;
+    const loadPaymentMovements = async ({module, select, status, companyId, clientId, preferredPaymentId = ''}) => {
+        if (!select) return;
+        invoiceCatalogRequests.get(select)?.abort();
+        select.options.length = 1;
+        select.value = '';
+        select.disabled = true;
         if (!companyId) {
-            invoicePaymentCatalogStatus.textContent = 'Selecciona una empresa emisora para consultar sus movimientos.';
+            status.textContent = 'Selecciona una empresa emisora para consultar sus movimientos.';
             return;
         }
-        if (!invoiceClient.value) {
-            invoicePaymentCatalogStatus.textContent = 'Selecciona una cartera para consultar sus movimientos.';
+        if (!clientId) {
+            status.textContent = 'Selecciona una cartera para consultar sus movimientos.';
             return;
         }
         const request = new AbortController();
-        invoicePaymentRequest = request;
-        invoicePaymentCatalogStatus.textContent = 'Cargando movimientos de la empresa emisora…';
+        invoiceCatalogRequests.set(select, request);
+        status.textContent = 'Cargando movimientos de la empresa emisora…';
         try {
-            const url = fiscalFormUrl('invoice', 'payments');
-            url.searchParams.set('company', companyId);
-            url.searchParams.set('client', invoiceClient.value);
+            const url = fiscalFormUrl(module, 'payments');
+            url.searchParams.set(module === 'invoice' ? 'company' : 'company_id', companyId);
+            url.searchParams.set('client', clientId);
             const response = await fetch(url, {headers: {'Accept': 'application/json'}, signal: request.signal});
             const result = await response.json();
             if (request.signal.aborted) return;
             if (!response.ok || !result?.ok || !Array.isArray(result.data)) {
                 throw new Error('No fue posible consultar los movimientos.');
             }
-            result.data.forEach(({id, label}) => invoiceManualPayment.add(new Option(label, id)));
+            result.data.forEach(({id, label}) => select.add(new Option(label, id)));
             if (result.data.some(({id}) => String(id) === String(preferredPaymentId))) {
-                invoiceManualPayment.value = String(preferredPaymentId);
+                select.value = String(preferredPaymentId);
             }
-            invoicePaymentCatalogStatus.textContent = result.data.length === 0
+            select.disabled = result.data.length === 0;
+            status.textContent = select.disabled
                 ? 'Esta empresa emisora no tiene movimientos disponibles para asociar.' : '';
-            syncInvoicePaymentFields();
+            if (module === 'invoice') syncInvoicePaymentFields();
         } catch {
             if (request.signal.aborted) return;
-            invoicePaymentCatalogStatus.textContent = 'No se pudieron consultar los movimientos. Vuelve a seleccionar la empresa emisora.';
+            status.textContent = 'No se pudieron consultar los movimientos. Vuelve a seleccionar la empresa emisora.';
         }
+    };
+
+    const loadInvoicePayments = (preferredPaymentId) => {
+        if (invoicePrefilledPayment) syncInvoicePaymentFields();
+        return loadPaymentMovements({module: 'invoice', select: invoiceManualPayment,
+            status: invoicePaymentCatalogStatus, companyId: invoiceCompany.value,
+            clientId: invoiceClient.value, preferredPaymentId});
     };
 
     invoiceClient?.addEventListener('change', () => {
@@ -1491,6 +1494,8 @@
     const complementClient = document.getElementById('complementClient');
     const complementCompany = document.getElementById('complementCompany');
     const complementReceiver = document.getElementById('complementReceiver');
+    const complementManualPayment = document.getElementById('complementManualPayment');
+    const complementPaymentCatalogStatus = document.getElementById('complementPaymentCatalogStatus');
     const complementLines = document.getElementById('complementLines');
     const complementForm = document.getElementById('complementForm');
     const pendingInvoicesPanel = document.getElementById('pendingInvoicesPanel');
@@ -1854,8 +1859,12 @@
         recalculateComplement();
     };
 
+    const loadComplementPayments = () => loadPaymentMovements({module: 'complement', select: complementManualPayment,
+        status: complementPaymentCatalogStatus, companyId: complementCompany.value, clientId: complementClient.value});
+
     complementCompany?.addEventListener('change', () => {
         clearComplementLines();
+        void loadComplementPayments();
         if (complementReceiver && complementClient?.value) {
             void loadInvoiceCatalog('receivers', complementClient.value, complementReceiver);
         }
@@ -1870,6 +1879,7 @@
         }
     });
     if (complementLines) {
+        void loadComplementPayments();
         void loadPendingInvoices();
         const prefillUuid = complementForm?.dataset.prefillInvoiceUuid;
         if (prefillUuid && complementReceiver?.value) void addComplementLine(prefillUuid, 'strict', true);
