@@ -277,11 +277,11 @@ final class InvoiceRepository
         ];
     }
 
-    public function availablePaymentMovements(int $clientId): array
+    public function availablePaymentMovements(int $clientId, int $companyId): array
     {
         $this->portal?->assertWallet($clientId);
+        $this->portal?->assertCompanyInContext($companyId);
         $company = 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)';
-        $companyScope = $this->portal?->companyCondition($company) ?? '1 = 1';
         $query = $this->pdo->prepare("SELECT p.id, ABS(p.monto) AS amount, e.razon AS empresa,
                 DATE(COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_asignacion, p.fecha_captura)) AS payment_date
             FROM pagos p
@@ -292,9 +292,9 @@ final class InvoiceRepository
               AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <= 0
               AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
                   AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)
-              AND {$companyScope}
+              AND {$company} = :company
             ORDER BY p.id DESC");
-        $query->execute(['client' => (string) $clientId]);
+        $query->execute(['client' => (string) $clientId, 'company' => $companyId]);
         return $query->fetchAll();
     }
 
@@ -675,16 +675,17 @@ final class InvoiceRepository
                 $scope = $this->portal === null ? '' : " AND status = 'asignado'
                     AND tipo_movimiento <> 'Abono por comisión' AND banco NOT IN ('STP', '99')"
                     . $this->portal->scope('nombre');
-                $paymentParams = ['id' => $paymentId];
-                if ($movementCompanyId !== null) {
-                    $scope .= ' AND CAST(COALESCE((SELECT ca.razon FROM captura ca WHERE ca.id = pagos.id_captura), pagos.empresa) AS UNSIGNED) = :movement_company';
-                    $paymentParams['movement_company'] = $movementCompanyId;
-                }
-                $payment = $this->pdo->prepare('SELECT id, tipo_movimiento, id_factura, id_factura_res FROM pagos WHERE id = :id' . $scope . ' FOR UPDATE');
-                $payment->execute($paymentParams);
+                $payment = $this->pdo->prepare('SELECT id, tipo_movimiento, id_factura, id_factura_res,
+                    CAST(COALESCE((SELECT ca.razon FROM captura ca WHERE ca.id = pagos.id_captura), pagos.empresa) AS UNSIGNED) AS company_id
+                    FROM pagos WHERE id = :id' . $scope . ' FOR UPDATE');
+                $payment->execute(['id' => $paymentId]);
                 $row = $payment->fetch();
                 if (!$row) {
                     throw new RuntimeException('El pago asociado no existe.');
+                }
+                $paymentCompanyId = (int) $row['company_id'];
+                if ($paymentCompanyId !== $companyId || ($movementCompanyId !== null && $paymentCompanyId !== $movementCompanyId)) {
+                    throw new RuntimeException('El pago asociado no pertenece a la empresa emisora seleccionada.');
                 }
                 if (strcasecmp(trim((string) ($row['tipo_movimiento'] ?? '')), 'Retiro') === 0) {
                     throw new RuntimeException('Los retiros no se pueden relacionar con facturas.');

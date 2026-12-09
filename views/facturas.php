@@ -78,19 +78,11 @@
                         <label class="field" data-invoice-advanced hidden><span>Estatus de pago</span><select disabled><option>Pagado</option></select></label>
                         <label class="field" data-invoice-advanced hidden><span>Retención de IVA 4%</span><select name="retention" id="invoiceRetention"><option value="No">No</option><option value="Si">Sí</option></select></label>
                         <?php if (!$isEditingInvoice && $invoicePaymentPrefill): ?>
-                            <input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>" data-invoice-prefilled-payment>
+                            <input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>" data-invoice-prefilled-payment="<?= e($invoicePaymentPrefill['company_id']) ?>">
                         <?php elseif (!$isEditingInvoice): ?>
-                            <label class="field"><span>Pago asociado</span><select name="payment_id" id="invoiceManualPayment">
+                            <label class="field"><span>Pago asociado</span><select name="payment_id" id="invoiceManualPayment" aria-describedby="invoicePaymentCatalogStatus" disabled>
                                 <option value="" data-exclude-from-count>Sin movimiento asociado</option>
-                                <?php foreach (invoice_repository()->availablePaymentMovements($invoiceInitialClientId) as $movementOption): ?>
-                                    <option value="<?= e($movementOption['id']) ?>"><?= e(implode(' · ', array_filter([
-                                        '#' . $movementOption['id'],
-                                        $movementOption['payment_date'] ? display_date($movementOption['payment_date']) : '',
-                                        $movementOption['empresa'],
-                                        report_value($movementOption['amount'], 'money'),
-                                    ]))) ?></option>
-                                <?php endforeach; ?>
-                            </select></label>
+                            </select><small id="invoicePaymentCatalogStatus" role="status"></small></label>
                         <?php endif; ?>
                     </div>
                     <?php if ($invoicePaymentPrefill): ?><div class="complement-payment-context" role="note" data-invoice-payment-context><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4h8M8 12h8m-8 4h5"/></svg></span><div><strong>Movimiento #<?= e($invoicePaymentPrefill['id']) ?> · <?= e(report_value($invoicePaymentPrefill['amount'], 'money')) ?></strong><p>Selecciona una empresa emisora autorizada para tu usuario.</p></div></div><?php endif; ?>
