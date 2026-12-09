@@ -11,31 +11,13 @@ final class XlsxExportService
 {
     public function create(string $sheetName, array $headers, array $rows, array $options = []): string
     {
-        if (!class_exists(ZipArchive::class)) {
-            throw new RuntimeException('La extensión ZIP de PHP es necesaria para exportar a Excel.');
-        }
-
         $temporary = tempnam(sys_get_temp_dir(), 's14-xlsx-');
         if ($temporary === false) {
             throw new RuntimeException('No fue posible preparar el archivo de Excel.');
         }
 
-        $zip = new ZipArchive();
-        if ($zip->open($temporary, ZipArchive::OVERWRITE) !== true) {
-            @unlink($temporary);
-            throw new RuntimeException('No fue posible crear el archivo de Excel.');
-        }
-
         try {
-            $zip->addFromString('[Content_Types].xml', $this->contentTypes());
-            $zip->addFromString('_rels/.rels', $this->rootRelationships());
-            $zip->addFromString('xl/workbook.xml', $this->workbook($sheetName));
-            $zip->addFromString('xl/_rels/workbook.xml.rels', $this->workbookRelationships());
-            $zip->addFromString('xl/styles.xml', $this->styles());
-            $zip->addFromString('xl/worksheets/sheet1.xml', $this->worksheet($headers, $rows, $options));
-            if (!$zip->close()) {
-                throw new RuntimeException('No fue posible finalizar el archivo de Excel.');
-            }
+            $this->write($temporary, $sheetName, $headers, $rows, $options);
             $bytes = file_get_contents($temporary);
             if ($bytes === false) {
                 throw new RuntimeException('No fue posible leer el archivo de Excel generado.');
@@ -48,11 +30,43 @@ final class XlsxExportService
         }
     }
 
-    private function worksheet(array $headers, array $rows, array $options): string
+    public function write(string $path, string $sheetName, array $headers, iterable $rows, array $options = []): void
+    {
+        if (!class_exists(ZipArchive::class)) {
+            throw new RuntimeException('La extensión ZIP de PHP es necesaria para exportar a Excel.');
+        }
+        $sheet = tmpfile();
+        if ($sheet === false) {
+            throw new RuntimeException('No fue posible preparar la hoja de Excel.');
+        }
+        try {
+            $this->writeWorksheet($sheet, $headers, $rows, $options);
+            if (!fflush($sheet)) {
+                throw new RuntimeException('No fue posible escribir la hoja de Excel.');
+            }
+            $zip = new ZipArchive();
+            if ($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                throw new RuntimeException('No fue posible crear el archivo de Excel.');
+            }
+            $zip->addFromString('[Content_Types].xml', $this->contentTypes());
+            $zip->addFromString('_rels/.rels', $this->rootRelationships());
+            $zip->addFromString('xl/workbook.xml', $this->workbook($sheetName));
+            $zip->addFromString('xl/_rels/workbook.xml.rels', $this->workbookRelationships());
+            $zip->addFromString('xl/styles.xml', $this->styles());
+            $sheetAdded = $zip->addFile(stream_get_meta_data($sheet)['uri'], 'xl/worksheets/sheet1.xml');
+            if (!$zip->close() || !$sheetAdded) {
+                throw new RuntimeException('No fue posible finalizar el archivo de Excel.');
+            }
+        } finally {
+            fclose($sheet);
+        }
+    }
+
+    /** @param resource $sheet */
+    private function writeWorksheet($sheet, array $headers, iterable $rows, array $options): void
     {
         $columnCount = count($headers);
         $lastColumn = $this->columnName(max(1, $columnCount));
-        $lastRow = count($rows) + 1;
         $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
             . '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
@@ -64,15 +78,27 @@ final class XlsxExportService
             $width = max(8, min(80, (float) ($configuredWidths[$key] ?? ($column === 1 ? 12 : 22))));
             $xml .= '<col min="' . $column . '" max="' . $column . '" width="' . $width . '" customWidth="1"/>';
         }
-        $xml .= '</cols><sheetData>' . $this->rowXml(1, array_values($headers), true);
-        foreach ($rows as $index => $row) {
+        $this->writeXml($sheet, $xml . '</cols><sheetData>' . $this->rowXml(1, array_values($headers), true));
+        $rowNumber = 1;
+        foreach ($rows as $row) {
+            if (++$rowNumber > 1048576) {
+                throw new RuntimeException('Los resultados superan el límite de filas de Excel. Acota el rango de fechas.');
+            }
             $values = [];
-            foreach (array_keys($headers) as $key) {
+            foreach ($keys as $key) {
                 $values[] = $row[$key] ?? '';
             }
-            $xml .= $this->rowXml($index + 2, $values, false, !empty($options['wrap_text']));
+            $this->writeXml($sheet, $this->rowXml($rowNumber, $values, false, !empty($options['wrap_text'])));
         }
-        return $xml . '</sheetData><autoFilter ref="A1:' . $lastColumn . $lastRow . '"/></worksheet>';
+        $this->writeXml($sheet, '</sheetData><autoFilter ref="A1:' . $lastColumn . $rowNumber . '"/></worksheet>');
+    }
+
+    /** @param resource $sheet */
+    private function writeXml($sheet, string $xml): void
+    {
+        if (fwrite($sheet, $xml) !== strlen($xml)) {
+            throw new RuntimeException('No fue posible escribir la hoja de Excel.');
+        }
     }
 
     private function rowXml(int $rowNumber, array $values, bool $header, bool $wrapText = false): string

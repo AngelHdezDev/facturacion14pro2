@@ -137,13 +137,19 @@ final class PaymentComplementRepository
         return $rows;
     }
 
-    public function formData(?int $clientId = null): array
+    private static function invoiceBalanceCondition(string $paidExpression, ?float $movementAmount): string
+    {
+        $hasBalance = "f.total_iva - COALESCE({$paidExpression}, 0) > 0.005";
+        return $movementAmount === null ? $hasBalance : "({$hasBalance} OR ABS(f.total_iva - :movement_amount) < 0.005)";
+    }
+
+    public function formData(?int $clientId = null, ?float $movementAmount = null): array
     {
         $companies = $this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll();
         $clientId ??= $this->portal?->walletId;
         if ($clientId !== null) {
             $this->portal?->assertWallet($clientId);
-            $companies = $this->companiesWithPendingInvoices($companies, $clientId);
+            $companies = $this->companiesWithAvailableInvoices($companies, $clientId, $movementAmount);
         }
         return [
             'companies' => $companies,
@@ -152,13 +158,13 @@ final class PaymentComplementRepository
         ];
     }
 
-    private function companiesWithPendingInvoices(array $companies, int $clientId): array
+    private function companiesWithAvailableInvoices(array $companies, int $clientId, ?float $movementAmount): array
     {
         if ($companies === []) {
             return [];
         }
-        $companyIds = array_map('intval', array_column($companies, 'id'));
-        $placeholders = implode(', ', array_fill(0, count($companyIds), '?'));
+        $companyIds = implode(', ', array_map('intval', array_column($companies, 'id')));
+        $balanceCondition = self::invoiceBalanceCondition('pagos_factura.total_pagado', $movementAmount);
         $query = $this->pdo->prepare("SELECT DISTINCT f.razon
             FROM facturas f
             INNER JOIN claves_cortas invoice_cc ON CAST(invoice_cc.id AS CHAR) = TRIM(f.id_clave_corta)
@@ -166,32 +172,37 @@ final class PaymentComplementRepository
                 SELECT id_factura, SUM(monto) AS total_pagado
                 FROM facturar_rel_complementos GROUP BY id_factura
             ) pagos_factura ON pagos_factura.id_factura = f.id
-            WHERE f.nombre = ? AND f.razon IN ({$placeholders}) AND " . self::PENDING_PPD . "
-              AND f.total_iva - COALESCE(pagos_factura.total_pagado, 0) > 0.005
+            WHERE f.nombre = :wallet AND f.razon IN ({$companyIds}) AND " . self::PENDING_PPD . "
+              AND {$balanceCondition}
               AND TRIM(COALESCE(invoice_cc.rfc, '')) <> ''
               AND EXISTS (
                   SELECT 1 FROM claves_cortas cc
-                  WHERE cc.id_cliente = ? AND UPPER(TRIM(cc.rfc)) = UPPER(TRIM(invoice_cc.rfc))
+                  WHERE cc.id_cliente = :receiver_wallet AND UPPER(TRIM(cc.rfc)) = UPPER(TRIM(invoice_cc.rfc))
               )");
-        $query->execute([(string) $clientId, ...$companyIds, (string) $clientId]);
+        $params = ['wallet' => (string) $clientId, 'receiver_wallet' => $clientId];
+        if ($movementAmount !== null) $params['movement_amount'] = $movementAmount;
+        $query->execute($params);
         $eligible = array_fill_keys(array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN)), true);
         return array_values(array_filter($companies, static fn (array $company): bool => isset($eligible[(int) $company['id']])));
     }
 
-    public function receivers(int $clientId, int $companyId = 0): array
+    public function receivers(int $clientId, int $companyId = 0, ?float $movementAmount = null): array
     {
         $this->portal?->assertWallet($clientId);
         if ($companyId > 0) {
             $this->portal?->assertCompanyInContext($companyId);
             $scope = $this->portal?->scope('f.nombre') ?? '';
             $pending = self::PENDING_PPD;
+            $balanceCondition = self::invoiceBalanceCondition('pagos_factura.total_pagado', $movementAmount);
             $query = $this->pdo->prepare(<<<SQL
                 SELECT cc.id, cc.clave_corta, cc.razon_social, cc.rfc, cc.cp, cc.regimen_fiscal,
                        COALESCE(vivos.documentos_vivos, 0) AS documentos_vivos,
+                       COALESCE(vivos.documentos_consultables - vivos.documentos_vivos, 0) AS coincidencias_sin_saldo,
                        COALESCE(cc.documentos_vivos, 0) AS documentos_vivos_totales
                 FROM claves_cortas cc
                 LEFT JOIN (
-                    SELECT UPPER(TRIM(invoice_cc.rfc)) AS receiver_rfc, COUNT(*) AS documentos_vivos
+                    SELECT UPPER(TRIM(invoice_cc.rfc)) AS receiver_rfc, COUNT(*) AS documentos_consultables,
+                           SUM(CASE WHEN f.total_iva - COALESCE(pagos_factura.total_pagado, 0) > 0.005 THEN 1 ELSE 0 END) AS documentos_vivos
                     FROM facturas f
                     INNER JOIN claves_cortas invoice_cc
                         ON CAST(invoice_cc.id AS CHAR) = TRIM(f.id_clave_corta)
@@ -203,13 +214,15 @@ final class PaymentComplementRepository
                       AND {$pending}
                       AND TRIM(COALESCE(f.id_clave_corta, '')) <> ''
                       AND TRIM(COALESCE(invoice_cc.rfc, '')) <> ''
-                      AND f.total_iva - COALESCE(pagos_factura.total_pagado, 0) > 0.005
+                      AND {$balanceCondition}
                     GROUP BY UPPER(TRIM(invoice_cc.rfc))
                 ) vivos ON vivos.receiver_rfc = UPPER(TRIM(cc.rfc))
                 WHERE cc.id_cliente = :client
                 ORDER BY cc.razon_social
                 SQL);
-            $query->execute(['client' => $clientId, 'company' => $companyId]);
+            $params = ['client' => $clientId, 'company' => $companyId];
+            if ($movementAmount !== null) $params['movement_amount'] = $movementAmount;
+            $query->execute($params);
         } else {
             $query = $this->pdo->prepare('SELECT id, clave_corta, razon_social, rfc, cp, regimen_fiscal,
                     COALESCE(documentos_vivos, 0) AS documentos_vivos,
@@ -220,6 +233,7 @@ final class PaymentComplementRepository
         $receivers = $query->fetchAll();
         foreach ($receivers as &$receiver) {
             $receiver['documentos_vivos'] = max(0, (int) ($receiver['documentos_vivos'] ?? 0));
+            $receiver['coincidencias_sin_saldo'] = (int) ($receiver['coincidencias_sin_saldo'] ?? 0);
             $receiver['documentos_vivos_totales'] = max(0, (int) ($receiver['documentos_vivos_totales'] ?? 0));
             $receiver['has_live_documents'] = $receiver['documentos_vivos'] > 0;
             $receiver['documents_scope'] = $companyId > 0 ? 'company_rfc' : 'all_companies';
@@ -365,6 +379,7 @@ final class PaymentComplementRepository
             throw new RuntimeException('El movimiento no pertenece a la cartera seleccionada.');
         }
         $movementAmount = $payment['movement_amount'] ?? null;
+        $balanceCondition = self::invoiceBalanceCondition('rel.pagado', $movementAmount);
         $scope = $this->portal?->scope('f.nombre') ?? '';
 
         $query = $this->pdo->prepare("SELECT f.id, f.uuid, f.serie, f.folio, f.total_iva,
@@ -386,12 +401,14 @@ final class PaymentComplementRepository
             WHERE f.razon = :company{$scope}
               AND UPPER(TRIM(cc.rfc)) = :receiver_rfc
               AND " . self::PENDING_PPD . "
-              AND f.total_iva - COALESCE(rel.pagado, 0) > 0.005
+              AND {$balanceCondition}
             ORDER BY f.fecha_timbrado ASC, f.id ASC");
-        $query->execute([
+        $params = [
             'company' => $companyId,
             'receiver_rfc' => $receiverRfc,
-        ]);
+        ];
+        if ($movementAmount !== null) $params['movement_amount'] = $movementAmount;
+        $query->execute($params);
         $invoices = $query->fetchAll();
         foreach ($invoices as &$invoice) {
             $invoice['id'] = (int) $invoice['id'];

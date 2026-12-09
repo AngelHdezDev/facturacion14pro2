@@ -76,14 +76,12 @@
     });
 
     document.querySelectorAll('[data-document-export]').forEach((button) => {
-        const fields = ['q', 'from', 'to'].map((name) => button.form.elements.namedItem(name));
+        const fields = ['q', 'from', 'to', 'payment_status'].map((name) => button.form.elements.namedItem(name));
         const updateExportButton = () => {
-            button.disabled = !fields.some((field) => field.value.trim() !== '');
+            button.disabled = !fields.some((field) => field && field.value.trim() !== '');
         };
-        fields.forEach((field) => {
-            field.addEventListener('input', updateExportButton);
-            field.addEventListener('change', updateExportButton);
-        });
+        button.form.addEventListener('input', updateExportButton);
+        button.form.addEventListener('change', updateExportButton);
         window.addEventListener('pageshow', updateExportButton);
         updateExportButton();
     });
@@ -638,6 +636,7 @@
         visibleMovementInput.addEventListener('input', filterVisibleMovements);
         visibleMovementInput.addEventListener('search', filterVisibleMovements);
         visibleMovementSearch.addEventListener('submit', (event) => {
+            if (event.submitter?.name === 'export') return;
             if (localOnly) {
                 event.preventDefault();
                 filterVisibleMovements();
@@ -862,6 +861,8 @@
     const loadInvoiceCatalog = async (type, id, select) => {
         const isComplementReceiver = type === 'receivers' && select?.id === 'complementReceiver';
         const isInvoiceReceiver = select === invoiceReceiver;
+        const depositPaymentId = isComplementReceiver
+            ? document.querySelector('#complementForm[data-prefill-payment-maximum] [name="payment_id"]')?.value : '';
         const companyId = isComplementReceiver ? document.getElementById('complementCompany')?.value : invoiceCompany?.value;
         const status = type === 'concepts'
             ? invoiceLines?.querySelector('.invoice-empty .empty')
@@ -894,6 +895,7 @@
             url.searchParams.set(parameter, id);
             if (isComplementReceiver) {
                 url.searchParams.set('company_id', companyId);
+                if (depositPaymentId) url.searchParams.set('payment_id', depositPaymentId);
             } else if (isInvoiceReceiver) {
                 url.searchParams.set('company', companyId);
             }
@@ -908,7 +910,7 @@
             let unavailableReceiverGroup = null;
             if (isComplementReceiver) {
                 liveReceiverGroup = document.createElement('optgroup');
-                liveReceiverGroup.label = 'Con documentos vivos para el RFC';
+                liveReceiverGroup.label = 'Con facturas PPD disponibles para el RFC';
                 unavailableReceiverGroup = document.createElement('optgroup');
                 unavailableReceiverGroup.label = 'Sin documentos vivos para el RFC';
                 unavailableReceiverGroup.disabled = true;
@@ -918,12 +920,15 @@
                 option.value = item.id;
                 if (type === 'receivers') {
                     const hasLiveDocuments = Number(item.documentos_vivos) > 0;
-                    option.textContent = `${item.rfc} · ${item.razon_social} · ${item.clave_corta}${isComplementReceiver ? (hasLiveDocuments ? ` · ${Number(item.documentos_vivos)} documento(s) del RFC` : ' · Sin documentos para este RFC') : ''}`;
+                    const hasMatches = Number(item.coincidencias_sin_saldo) > 0;
+                    option.textContent = `${item.rfc} · ${item.razon_social} · ${item.clave_corta}`;
                     option.dataset.regime = item.regimen_fiscal || '';
                     if (isComplementReceiver) {
-                        option.disabled = !hasLiveDocuments;
+                        option.disabled = !hasLiveDocuments && !hasMatches;
+                        option.textContent += hasLiveDocuments ? ` · ${Number(item.documentos_vivos)} PPD con saldo`
+                            : (hasMatches ? ' · Coincidencias sin saldo · Solo consulta' : ' · Sin documentos para este RFC');
                         option.dataset.documentsLive = String(Math.max(0, Number(item.documentos_vivos) || 0));
-                        (hasLiveDocuments ? liveReceiverGroup : unavailableReceiverGroup).appendChild(option);
+                        (option.disabled ? unavailableReceiverGroup : liveReceiverGroup).appendChild(option);
                         return;
                     }
                 } else {
@@ -944,7 +949,8 @@
             const emptyMessage = type === 'concepts'
                 ? 'Esta empresa emisora no tiene conceptos registrados. Registra un concepto en su catálogo o selecciona otra empresa.'
                 : isComplementReceiver
-                    ? 'Esta empresa emisora no tiene razones sociales con facturas PPD pendientes.'
+                    ? (depositPaymentId ? 'Esta empresa no tiene razones sociales con PPD pendientes ni coincidencias por importe.'
+                        : 'Esta empresa emisora no tiene razones sociales con facturas PPD pendientes.')
                     : 'Esta empresa emisora no tiene razones sociales o claves cortas disponibles para tu cartera.';
             showStatus(select.disabled ? emptyMessage : type === 'concepts' ? missingInvoiceConceptMessage : '');
             if (type === 'concepts') {
@@ -1526,12 +1532,9 @@
         pendingInvoicesBody.querySelectorAll('[data-pending-invoice-add]').forEach((button) => {
             const added = selected.has((button.dataset.pendingInvoiceUuid || '').toUpperCase());
             const applying = button.dataset.applying === 'true';
-            const complete = button.dataset.pendingInvoiceComplete === 'true';
-            button.disabled = complete || added || applying || noCapacity;
-            button.textContent = complete ? 'Completa' : (added ? 'Agregada' : (applying ? 'Agregando…' : 'Aplicar'));
-            button.title = complete
-                ? 'La factura ya no tiene saldo pendiente; se muestra porque coincide con el total del movimiento.'
-                : (noCapacity && !added ? 'El saldo del movimiento ya fue aplicado' : '');
+            button.disabled = added || applying || noCapacity;
+            button.textContent = added ? 'Agregada' : (applying ? 'Agregando…' : 'Aplicar');
+            button.title = noCapacity && !added ? 'El saldo del movimiento ya fue aplicado' : '';
         });
     };
 
@@ -1671,7 +1674,9 @@
             const cell = document.createElement('td');
             cell.colSpan = 6;
             cell.className = 'pending-invoices-empty';
-            cell.textContent = 'No hay facturas PPD con saldo pendiente para el RFC y el emisor seleccionados.';
+            cell.textContent = complementFromPayment
+                ? 'No hay facturas PPD pendientes ni coincidencias por importe para el RFC y el emisor seleccionados.'
+                : 'No hay facturas PPD con saldo pendiente para el RFC y el emisor seleccionados.';
             row.appendChild(cell);
             pendingInvoicesBody.appendChild(row);
             return;
@@ -1709,12 +1714,17 @@
             });
 
             const actionCell = document.createElement('td');
+            row.appendChild(actionCell);
+            pendingInvoicesBody.appendChild(row);
+            if (Number(invoice.saldo) <= 0.005) {
+                actionCell.textContent = 'Sin saldo · Solo consulta';
+                return;
+            }
             const apply = document.createElement('button');
             apply.type = 'button';
             apply.className = 'button compact';
             apply.dataset.pendingInvoiceAdd = 'true';
             apply.dataset.pendingInvoiceUuid = invoice.uuid;
-            apply.dataset.pendingInvoiceComplete = String(Number(invoice.saldo) <= 0.005);
             apply.textContent = 'Aplicar';
             apply.addEventListener('click', async () => {
                 if (!complementClient.value || !complementReceiver.value) {
@@ -1733,8 +1743,6 @@
                 }
             });
             actionCell.appendChild(apply);
-            row.appendChild(actionCell);
-            pendingInvoicesBody.appendChild(row);
         });
         syncPendingInvoiceButtons();
     };

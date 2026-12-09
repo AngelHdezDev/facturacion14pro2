@@ -17,19 +17,18 @@ final class MovementRepository
     {
     }
 
-    public function page(
+    private function listingQuery(
         string $view,
         array $definition,
         string $search,
-        int $page,
-        int $perPage = 25,
         ?int $clientId = null,
         array|string $documentFilters = [],
         string $movementTypeFilter = '',
         string $dateFrom = '',
         string $dateTo = '',
         string $dateType = 'assigned',
-        array $excludedCompanyIds = []
+        array $excludedCompanyIds = [],
+        bool $includeExportFields = false
     ): array
     {
         if ($this->portal !== null) {
@@ -92,7 +91,8 @@ final class MovementRepository
             $view,
             $view === 'asignados' || $hasAppliedFilter,
             $documentFilters,
-            $movementTypeFilter
+            $movementTypeFilter,
+            $includeExportFields
         );
         $columns = array_keys($definition['columns']);
         $searchableColumns = $columns;
@@ -110,7 +110,6 @@ final class MovementRepository
             ]);
         }
         $searchableColumns = array_values(array_unique($searchableColumns));
-        $queryText = 'SELECT * FROM (' . $source . ') movement_data';
         $params = [];
         $conditions = [];
         $normalizedSearchAmount = null;
@@ -157,10 +156,32 @@ final class MovementRepository
             }
             $params['search'] = '%' . $search . '%';
         }
-        if ($conditions !== []) {
-            $queryText .= ' WHERE ' . implode(' AND ', $conditions);
-        }
+        $where = $conditions === [] ? '' : ' WHERE ' . implode(' AND ', $conditions);
+        $order = $normalizedSearchAmount !== null
+            ? "(`monto` = :search_amount_sort) DESC, {$sort}"
+            : $sort;
+        return [$source, $where, $params, $order, $supportsFullPagination, $hasAppliedFilter];
+    }
 
+    public function page(
+        string $view,
+        array $definition,
+        string $search,
+        int $page,
+        int $perPage = 25,
+        ?int $clientId = null,
+        array|string $documentFilters = [],
+        string $movementTypeFilter = '',
+        string $dateFrom = '',
+        string $dateTo = '',
+        string $dateType = 'assigned',
+        array $excludedCompanyIds = []
+    ): array {
+        [$source, $where, $params, $order, $supportsFullPagination, $hasAppliedFilter] = $this->listingQuery(
+            $view, $definition, $search, $clientId, $documentFilters, $movementTypeFilter,
+            $dateFrom, $dateTo, $dateType, $excludedCompanyIds
+        );
+        $queryText = "SELECT * FROM ({$source}) movement_data{$where}";
         $showAll = $view === 'sin-asignar'
             || ($supportsFullPagination && $perPage <= 0 && $hasAppliedFilter);
         if (!$showAll) {
@@ -171,10 +192,7 @@ final class MovementRepository
         $total = null;
         $lastPage = $page;
         if ($supportsFullPagination && !$showAll) {
-            $countQueryText = 'SELECT COUNT(*) FROM (' . $source . ') movement_count';
-            if ($conditions !== []) {
-                $countQueryText .= ' WHERE ' . implode(' AND ', $conditions);
-            }
+            $countQueryText = "SELECT COUNT(*) FROM ({$source}) movement_count{$where}";
             $countParams = $params;
             unset($countParams['search_amount_sort']);
             $countQuery = $this->pdo->prepare($countQueryText);
@@ -184,9 +202,6 @@ final class MovementRepository
             $lastPage = max(1, (int) ceil($total / $perPage));
             $page = min($page, $lastPage);
         }
-        $order = $normalizedSearchAmount !== null
-            ? "(`monto` = :search_amount_sort) DESC, {$sort}"
-            : $sort;
         $pageClause = '';
         if (!$showAll) {
             $offset = ($page - 1) * $perPage;
@@ -226,6 +241,36 @@ final class MovementRepository
             'rows' => $rows, 'total' => $total, 'page' => $page,
             'lastPage' => $lastPage, 'hasNext' => $hasNext, 'totalExact' => $totalExact,
         ];
+    }
+
+    public function assignedExportRows(
+        string $search,
+        array $documentFilters,
+        string $movementTypeFilter,
+        string $dateFrom,
+        string $dateTo,
+        string $dateType,
+        array $excludedCompanyIds
+    ): iterable {
+        [$source, $where, $params, $order] = $this->listingQuery(
+            'asignados', Movements::all()['asignados'], $search, $this->portal->walletId, $documentFilters,
+            $movementTypeFilter, $dateFrom, $dateTo, $dateType, $excludedCompanyIds, includeExportFields: true
+        );
+        $query = $this->pdo->prepare("SELECT id, client_id, cliente, empresa, monto, tipo_movimiento, banco, cuenta,
+            referencia, fecha_banco, fecha_asignacion, fecha_captura, asigno, __detalle, __descripcion, __descripcion_detallada
+            FROM ({$source}) movement_data{$where} ORDER BY {$order}");
+        $buffered = $this->pdo->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY);
+        $this->pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+        try {
+            $query->execute($params);
+            while ($row = $query->fetch(PDO::FETCH_ASSOC)) {
+                $row['monto'] = (float) $row['monto'];
+                yield $row;
+            }
+        } finally {
+            $query->closeCursor();
+            $this->pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, $buffered);
+        }
     }
 
     public function companiesForFilter(): array
@@ -360,13 +405,15 @@ final class MovementRepository
         string $view,
         bool $filterByClient = false,
         array $documentFilters = [],
-        string $movementTypeFilter = ''
+        string $movementTypeFilter = '',
+        bool $includeExportFields = false
     ): array
     {
-        $accountStatementReference = $view === 'sin-asignar'
+        $includeReference = $view === 'sin-asignar' || $includeExportFields;
+        $accountStatementReference = $includeReference
             ? 'cec.referencia AS referencia,'
             : '';
-        $accountStatementJoin = $view === 'sin-asignar'
+        $accountStatementJoin = $includeReference
             ? ' LEFT JOIN captura_edo_cta cec ON cec.id = p.id_captura_edo_cta'
             : '';
         $documentConditions = [];
@@ -402,6 +449,7 @@ final class MovementRepository
                         COALESCE(b.nombre_corto, p.nombre_corto) AS cuenta, p.banco, p.monto,
                         COALESCE(p.saldo_acreditable, 0) AS saldo_acreditable, p.tipo_movimiento,
                         {$accountStatementReference}
+                        " . ($includeExportFields ? 'p.fecha_captura,' : '') . "
                         p.detalle AS __detalle, p.descripcion AS __descripcion,
                         p.descripcion_detallada AS __descripcion_detallada,
                         CONCAT_WS(' ', p.detalle, p.descripcion, p.descripcion_detallada) AS detalles,

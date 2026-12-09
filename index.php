@@ -413,15 +413,63 @@ if (!$canIssueFiscalDocuments && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset(
 $securityView = (string) ($_GET['security'] ?? '');
 $securityModule = $securityView === 'passkeys';
 $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT) ?: null;
+if ($movement) {
+    require APP_ROOT . '/src/movement-filters.php';
+}
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $movementKey === 'asignados' && ($_GET['export'] ?? '') === 'xlsx') {
+    $path = null;
+    try {
+        $rows = movement_repository()->assignedExportRows(
+            $movementSearch, $movementDocumentFilters, $movementTypeFilter,
+            $movementFrom, $movementTo, $movementDateType, $movementExcludedCompanies
+        );
+        $headers = [
+            'id' => 'ID de movimiento', 'cliente' => 'Cartera', 'client_id' => 'ID de cartera',
+            'empresa' => 'Empresa', 'tipo_movimiento' => 'Tipo de movimiento', 'monto' => 'Importe',
+            'banco' => 'Banco', 'cuenta' => 'Cuenta bancaria', 'referencia' => 'Referencia bancaria',
+            'fecha_banco' => 'Fecha de banco', 'fecha_asignacion' => 'Fecha de asignación', 'fecha_captura' => 'Fecha de captura',
+            'asigno' => 'Asignó', '__detalle' => 'Detalle', '__descripcion' => 'Descripción',
+            '__descripcion_detallada' => 'Descripción detallada',
+        ];
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        @set_time_limit(300);
+        $path = tempnam(sys_get_temp_dir(), 's14-movimientos-');
+        if ($path === false) {
+            throw new RuntimeException('No fue posible preparar el archivo de Excel.');
+        }
+        xlsx_export_service()->write($path, 'Movimientos sin asignar', $headers, $rows, [
+            'widths' => ['cliente' => 30, 'empresa' => 32, '__detalle' => 40, '__descripcion' => 45, '__descripcion_detallada' => 65],
+            'wrap_text' => true,
+        ]);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="movimientos-sin-asignar-' . date('Y-m-d') . '.xlsx"');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, no-store, max-age=0');
+        readfile($path);
+    } catch (Throwable $exception) {
+        error_log('Excel movimientos sin asignar: ' . $exception->getMessage());
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo 'No fue posible generar el archivo de Excel.';
+    } finally {
+        if (is_string($path)) {
+            unlink($path);
+        }
+    }
+    exit;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
     && (($invoiceModule && $invoiceView === 'list') || ($complementModule && $complementView === 'list'))) {
     try {
         $search = $documentListSearch;
         [$dateFrom, $dateTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
-        if ($search === '' && $dateFrom === '' && $dateTo === '') {
+        $hasInvoicePaymentStatus = $invoiceModule && $invoicePaymentStatus !== '';
+        if ($search === '' && $dateFrom === '' && $dateTo === '' && !$hasInvoicePaymentStatus) {
             http_response_code(422);
             header('Content-Type: text/plain; charset=UTF-8');
-            echo $invoiceModule ? 'Ingresa una búsqueda o una fecha para exportar las facturas.'
+            echo $invoiceModule ? 'Ingresa una búsqueda, elige una fecha o selecciona un estado de pago para exportar las facturas.'
                 : 'Ingresa una búsqueda o una fecha para exportar los complementos.';
             exit;
         }
@@ -518,10 +566,14 @@ if ($complementModule && isset($_GET['data'])) {
     header('Content-Type: application/json; charset=UTF-8');
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     try {
-        $data = match ((string) $_GET['data']) {
+        $dataType = (string) $_GET['data'];
+        $receiverPaymentId = $dataType === 'receivers' ? (int) ($_GET['payment_id'] ?? 0) : 0;
+        $receiverPayment = $receiverPaymentId > 0 ? payment_complement_repository()->paymentPrefill($receiverPaymentId) : null;
+        $data = match ($dataType) {
             'receivers' => payment_complement_repository()->receivers(
                 (int) ($_GET['client'] ?? 0),
-                (int) ($_GET['company_id'] ?? 0)
+                (int) ($_GET['company_id'] ?? 0),
+                $receiverPayment['movement_amount'] ?? null
             ),
             'invoice' => payment_complement_repository()->invoiceByUuid(
                 (string) ($_GET['uuid'] ?? ''),

@@ -54,8 +54,12 @@ final class ClientPortalAccess
             }
             unset($query['movement_company']);
         }
+        if (isset($query['movement'], $query['export'])
+            && ($query['movement'] !== 'asignados' || $query['export'] !== 'xlsx')) {
+            return false;
+        }
         foreach ([
-            'movement' => [['asignados', 'cartera'], ['GET'], 'client q from to date_type movement_type doc_filter company_exclude per_page page capture_movement'],
+            'movement' => [['asignados', 'cartera'], ['GET'], 'client q from to date_type movement_type doc_filter company_exclude per_page page capture_movement export'],
             'invoice' => [['list', 'create', 'edit', 'complements'], ['GET', 'POST'], 'id q from to pending automatic page per_page export payment_method payment_status payment_id data client company return_movement'],
             'complement' => [['list', 'create', 'detail'], ['GET', 'POST'], 'id q from to page per_page export payment_id invoice_id data client company_id lookup_mode uuid receiver_id return_movement'],
             'document' => [['invoice_pdf', 'invoice_pre_pdf', 'invoice_xml', 'invoice_pre_xml', 'complement_pdf', 'complement_xml'], ['GET'], 'id payment_id'],

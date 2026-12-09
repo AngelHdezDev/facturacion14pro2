@@ -1,72 +1,10 @@
         <?php
         $movementPage = $documentRequestedPage;
-        $movementSearch = trim((string) ($_GET['q'] ?? ''));
-        [$movementFrom, $movementTo] = in_array($movementKey, ['cartera', 'asignados'], true)
-            ? filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '')
-            : ['', ''];
-        $defaultMovementDateType = $movementKey === 'asignados' ? 'assigned' : 'bank';
-        $requestedMovementDateType = $_GET['date_type'] ?? $defaultMovementDateType;
-        $movementDateType = in_array($requestedMovementDateType, ['bank', 'assigned'], true)
-            ? $requestedMovementDateType : $defaultMovementDateType;
         $requestedMovementPerPage = is_string($_GET['per_page'] ?? null)
             ? strtolower(trim($_GET['per_page']))
             : '25';
         $movementPerPageValue = '25';
         $movementPerPage = 25;
-        $movementDocumentFilterLabels = [
-            '' => 'Todos',
-            'document' => 'Con documento',
-            'none' => 'Sin documento',
-        ];
-        $movementTypeFilterLabels = [
-            '' => 'Todos',
-            'deposit' => 'Depósitos',
-            'withdrawal' => 'Retiros',
-        ];
-        $requestedDocumentFilters = $_GET['doc_filter'] ?? ['none'];
-        $requestedDocumentFilters = is_array($requestedDocumentFilters)
-            ? $requestedDocumentFilters
-            : [$requestedDocumentFilters];
-        $movementDocumentFilters = $movementKey === 'asignados'
-            ? array_values(array_unique(array_intersect(
-                array_map('strval', $requestedDocumentFilters),
-                ['document', 'none']
-            )))
-            : [];
-        if (in_array('document', $movementDocumentFilters, true)
-            && in_array('none', $movementDocumentFilters, true)) {
-            $movementDocumentFilters = array_values(array_filter(
-                $movementDocumentFilters,
-                static fn (string $filter): bool => $filter !== 'none'
-            ));
-        }
-        $requestedMovementTypeFilter = (string) ($_GET['movement_type'] ?? '');
-        $movementTypeFilter = $movementKey === 'asignados'
-            && array_key_exists($requestedMovementTypeFilter, $movementTypeFilterLabels)
-                ? $requestedMovementTypeFilter
-                : '';
-        if ($movementTypeFilter === 'withdrawal') {
-            $movementDocumentFilters = [];
-        } elseif ($movementDocumentFilters !== []) {
-            $movementTypeFilter = 'deposit';
-        }
-        $movementCompanies = $movementKey === 'asignados'
-            ? movement_repository()->companiesForFilter()
-            : [];
-        $validMovementCompanyIds = array_map(
-            static fn (array $company): int => (int) $company['id'],
-            $movementCompanies
-        );
-        $requestedExcludedCompanies = $_GET['company_exclude'] ?? [];
-        $requestedExcludedCompanies = is_array($requestedExcludedCompanies)
-            ? $requestedExcludedCompanies
-            : [$requestedExcludedCompanies];
-        $movementExcludedCompanies = $movementKey === 'asignados'
-            ? array_values(array_unique(array_intersect(
-                array_map('intval', $requestedExcludedCompanies),
-                $validMovementCompanyIds
-            )))
-            : [];
         $movementListsAll = false;
         $movementSupportsFullPagination = true;
         $movementHasAppliedFilter = $movementSearch !== '' || $movementFrom !== '' || $movementTo !== ''
@@ -174,6 +112,7 @@
                 <div><p class="eyebrow">Movimientos</p><h2><?= number_format((int) $movementResult['total']) ?> movimientos</h2><p class="panel-copy"><?= $movementListsAll ? 'Total de movimientos pendientes' : ($movementSupportsFullPagination ? 'Total de resultados encontrados' : 'Resultados de la página actual') ?></p></div>
                 <form method="get" id="movementListFilters" class="search<?= $movementKey === 'asignados' ? ' movement-filter-toolbar' : '' ?>"<?= $movementHasVisibleSearch ? ' data-visible-movement-search' : '' ?><?= $movementListsAll ? ' data-local-movement-search' : '' ?>>
                     <input type="hidden" name="movement" value="<?= e($movementKey) ?>">
+                    <?php if ($movementTypeFilter !== '' && $movementDocumentFilters === []): ?><input type="hidden" name="movement_type" value="<?= e($movementTypeFilter) ?>"><?php endif; ?>
                     <?php if ($movementClient): ?><input type="hidden" name="client" value="<?= e($movementClient['id']) ?>"><?php endif; ?>
                     <?php if ($movementKey === 'asignados'): ?><label class="movement-query-filter"><span>Buscar movimientos</span><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>></label><?php else: ?><input type="search" name="q" value="<?= e($movementSearch) ?>" placeholder="Buscar por descripción, detalle, monto…"<?= $movementHasVisibleSearch ? ' autocomplete="off" aria-describedby="visibleMovementSearchStatus" data-visible-movement-input' : '' ?>><?php endif; ?>
                     <fieldset class="movement-date-type">
@@ -225,6 +164,7 @@
                     <?php endif; ?>
                     <?php if ($movementKey !== 'asignados' && $movementSupportsFullPagination): ?><label class="movement-page-size"><span>Registros</span><select name="per_page"><option value="25" <?= $movementPerPageValue === '25' ? 'selected' : '' ?>>25</option><option value="50" <?= $movementPerPageValue === '50' ? 'selected' : '' ?>>50</option><option value="100" <?= $movementPerPageValue === '100' ? 'selected' : '' ?>>100</option><?php if ($movementHasAppliedFilter): ?><option value="all" <?= $movementPerPageValue === 'all' ? 'selected' : '' ?>>Todos</option><?php endif; ?></select></label><?php endif; ?>
                     <?php if (!$movementListsAll): ?><button class="button<?= $movementKey === 'asignados' ? ' movement-filter-submit' : '' ?>" type="submit">Buscar</button><?php endif; ?>
+                    <?php if ($movementKey === 'asignados'): ?><button class="button movement-filter-submit" type="submit" name="export" value="xlsx">Exportar a Excel</button><?php endif; ?>
                     <?php if ($movementKey === 'cartera' && ($movementSearch !== '' || $movementFrom !== '' || $movementTo !== '' || $movementDateType !== 'bank')): ?><a class="button subtle" href="?<?= e(http_build_query(['movement'=>'cartera','client'=>$movementClient['id'] ?? null])) ?>">Limpiar</a><?php endif; ?>
                     <?php if ($movementHasVisibleSearch): ?><small class="movement-visible-search-status" id="visibleMovementSearchStatus" data-visible-movement-status aria-live="polite"><?= number_format(count($movementResult['rows'])) ?> registros visibles. <?= $movementListsAll ? 'Escribe para filtrar todos los movimientos pendientes.' : 'Escribe para filtrar esta página; presiona Enter para buscar en todo el historial.' ?></small><?php endif; ?>
                 </form>

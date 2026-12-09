@@ -4,21 +4,23 @@
             $paymentComplementContext = $complementPaymentPrefill !== null;
             $complementHeaderPrefill = $complementPrefill ?? $complementPaymentPrefill;
             $complementInitialClientId = (int) ($complementHeaderPrefill['client_id'] ?? $clientPortal->walletId);
-            $complementData = payment_complement_repository()->formData($complementInitialClientId);
+            $depositAmount = $complementPaymentPrefill['movement_amount'] ?? null;
+            $complementData = payment_complement_repository()->formData($complementInitialClientId, $depositAmount);
             $complementInitialCompanyId = (int) ($complementHeaderPrefill['company_id'] ?? 0);
             if (!in_array($complementInitialCompanyId, array_map('intval', array_column($complementData['companies'], 'id')), true)) {
                 $complementInitialCompanyId = !$complementHeaderPrefill && count($complementData['companies']) === 1 ? (int) $complementData['companies'][0]['id'] : 0;
             }
             $paymentPrefillReceivers = $complementInitialCompanyId > 0
-                ? payment_complement_repository()->receivers($complementInitialClientId, $complementInitialCompanyId)
+                ? payment_complement_repository()->receivers($complementInitialClientId, $complementInitialCompanyId, $depositAmount)
                 : [];
+            $canConsultReceiver = static fn (array $receiver): bool => $receiver['documentos_vivos'] > 0 || $receiver['coincidencias_sin_saldo'] > 0;
             $paymentReceiversWithDocuments = array_values(array_filter(
                 $paymentPrefillReceivers,
-                static fn (array $receiver): bool => (int) ($receiver['documentos_vivos'] ?? 0) > 0
+                $canConsultReceiver
             ));
             $paymentReceiversWithoutDocuments = array_values(array_filter(
                 $paymentPrefillReceivers,
-                static fn (array $receiver): bool => (int) ($receiver['documentos_vivos'] ?? 0) <= 0
+                static fn (array $receiver): bool => !$canConsultReceiver($receiver)
             ));
             $paymentAutoReceiverId = $invoiceComplementContext
                 ? (in_array((int) $complementPrefill['receiver_id'], array_map(static fn (array $receiver): int => (int) $receiver['id'], $paymentReceiversWithDocuments), true)
@@ -35,14 +37,14 @@
                 <section class="panel invoice-form-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Datos del pago</p><h2>Emisor y receptor</h2></div><a class="button" href="<?= e($movementReturnUrl ?? '?complement=list') ?>">Volver</a></div>
                     <div class="form-grid invoice-header-grid">
-                        <label class="field"><span>Empresa emisora *</span><select name="company_id" id="complementCompany" required><option value=""><?= $complementData['companies'] === [] ? 'No hay empresas con facturas PPD pendientes' : 'Seleccionar…' ?></option><?php foreach ($complementData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
+                        <label class="field"><span>Empresa emisora *</span><select name="company_id" id="complementCompany" required><option value=""><?= $complementData['companies'] === [] ? ($paymentComplementContext ? 'No hay empresas con PPD pendientes ni coincidencias por importe' : 'No hay empresas con facturas PPD pendientes') : 'Seleccionar…' ?></option><?php foreach ($complementData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $complementInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Razón social / clave corta *</span>
                             <select name="receiver_id" id="complementReceiver" aria-describedby="complementReceiverCatalogStatus" required<?= $paymentReceiversWithDocuments === [] ? ' disabled' : '' ?>>
                                 <option value=""><?= $complementInitialCompanyId > 0 ? 'Seleccionar…' : 'Selecciona primero una empresa emisora…' ?></option>
-                                <?php if ($paymentReceiversWithDocuments !== []): ?><optgroup label="Con documentos vivos para el RFC"><?php foreach ($paymentReceiversWithDocuments as $item): ?><option value="<?= e($item['id']) ?>" data-documents-live="<?= e($item['documentos_vivos']) ?>" <?= (int) $item['id'] === $paymentAutoReceiverId ? 'selected' : '' ?>><?= e(($item['clave_corta'] ?: 'Sin clave') . ' · ' . $item['razon_social'] . ' · ' . ($item['rfc'] ?: 'RFC no registrado') . ' · ' . (int) $item['documentos_vivos'] . ' documento(s) del RFC') ?></option><?php endforeach; ?></optgroup><?php endif; ?>
+                                <?php if ($paymentReceiversWithDocuments !== []): ?><optgroup label="Con facturas PPD disponibles para el RFC"><?php foreach ($paymentReceiversWithDocuments as $item): ?><option value="<?= e($item['id']) ?>" data-documents-live="<?= e($item['documentos_vivos']) ?>" <?= (int) $item['id'] === $paymentAutoReceiverId ? 'selected' : '' ?>><?= e(($item['clave_corta'] ?: 'Sin clave') . ' · ' . $item['razon_social'] . ' · ' . ($item['rfc'] ?: 'RFC no registrado') . ' · ' . ($item['documentos_vivos'] > 0 ? $item['documentos_vivos'] . ' PPD con saldo' : 'Coincidencias sin saldo · Solo consulta')) ?></option><?php endforeach; ?></optgroup><?php endif; ?>
                                 <?php if ($paymentReceiversWithoutDocuments !== []): ?><optgroup label="Sin documentos vivos para el RFC" disabled><?php foreach ($paymentReceiversWithoutDocuments as $item): ?><option value="<?= e($item['id']) ?>" data-documents-live="0" disabled><?= e(($item['clave_corta'] ?: 'Sin clave') . ' · ' . $item['razon_social'] . ' · ' . ($item['rfc'] ?: 'RFC no registrado') . ' · Sin documentos para este RFC') ?></option><?php endforeach; ?></optgroup><?php endif; ?>
                             </select>
-                            <small id="complementReceiverCatalogStatus" role="status"><?= $complementInitialCompanyId > 0 && $paymentReceiversWithDocuments === [] ? 'Esta empresa emisora no tiene razones sociales con facturas PPD pendientes.' : '' ?></small>
+                            <small id="complementReceiverCatalogStatus" role="status"><?= $complementInitialCompanyId > 0 && $paymentReceiversWithDocuments === [] ? ($paymentComplementContext ? 'Esta empresa no tiene razones sociales con PPD pendientes ni coincidencias por importe.' : 'Esta empresa emisora no tiene razones sociales con facturas PPD pendientes.') : '' ?></small>
                         </label>
                         <label class="field"><span>Forma en que se recibió el pago *</span><select name="form_id" required><option value="">Seleccionar…</option><?php foreach ($complementData['forms'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['clave'] === 3 ? 'selected' : '' ?>><?= e(str_pad((string) $item['clave'], 2, '0', STR_PAD_LEFT)) ?> · <?= e(trim((string) $item['forma_pago'])) ?></option><?php endforeach; ?></select></label>
                         <label class="field"><span>Fecha del pago *</span><input type="date" name="payment_date" value="<?= e($paymentComplementContext ? $complementPaymentPrefill['payment_date'] : date('Y-m-d')) ?>" required></label>
@@ -68,7 +70,7 @@
                 <section class="panel invoice-concepts-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Documentos relacionados</p><h2>Facturas PPD</h2><p class="panel-copy">Selecciona la razón social para ver sus facturas con saldo pendiente de la empresa emisora.</p></div></div>
                     <section class="pending-invoices-panel" id="pendingInvoicesPanel" aria-labelledby="pendingInvoicesTitle" hidden>
-                        <header><div><p class="eyebrow">Saldo por aplicar</p><h3 id="pendingInvoicesTitle">Facturas pendientes del RFC</h3><span id="pendingInvoicesSummary"></span></div></header>
+                        <header><div><p class="eyebrow">Saldo por aplicar</p><h3 id="pendingInvoicesTitle"><?= $paymentComplementContext ? 'Facturas PPD del RFC' : 'Facturas pendientes del RFC' ?></h3><span id="pendingInvoicesSummary"></span></div></header>
                         <div class="pending-invoices-status" id="pendingInvoicesStatus" role="status" aria-live="polite">Preparado para consultar.</div>
                         <div class="table-wrap"><table class="pending-invoices-table"><thead><tr><th>Factura</th><th>Fecha</th><th>Total</th><th>Pagado</th><th>Saldo pendiente</th><th><span class="sr-only">Acción</span></th></tr></thead><tbody id="pendingInvoicesBody"></tbody></table></div>
                     </section>
