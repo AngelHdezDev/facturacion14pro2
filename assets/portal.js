@@ -2092,7 +2092,7 @@
             if (!response.ok || !result?.ok || result.pagada_marca !== 1) {
                 throw new Error(result?.message || 'No se pudo confirmar la liquidación.');
             }
-            if (new URLSearchParams(window.location.search).get('payment_status') === 'no_payments') {
+            if (result.refresh_unsettled_list === true) {
                 window.location.reload();
                 return;
             }

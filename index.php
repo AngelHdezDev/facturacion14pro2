@@ -809,13 +809,23 @@ try {
                     exit;
                 }
                 $liquidationMessage = 'La factura #' . $invoiceId . ' quedó marcada como liquidada.';
+                $refreshUnsettledList = $invoicePaymentStatus === 'no_payments';
+                if ($refreshUnsettledList || !$liquidationWantsJson) {
+                    flash('success', $liquidationMessage);
+                }
                 if ($liquidationWantsJson) {
                     header('Content-Type: application/json; charset=UTF-8');
                     header('Cache-Control: no-store');
-                    echo json_encode(['ok' => true, 'pagada_marca' => 1, 'message' => $liquidationMessage], JSON_UNESCAPED_UNICODE);
+                    echo json_encode([
+                        'ok' => true, 'pagada_marca' => 1, 'message' => $liquidationMessage,
+                        'refresh_unsettled_list' => $refreshUnsettledList,
+                    ], JSON_UNESCAPED_UNICODE);
                     exit;
                 }
-                flash('success', $liquidationMessage);
+                if ($refreshUnsettledList) {
+                    $filters = array_intersect_key($_GET, array_flip(['q', 'from', 'to', 'automatic', 'payment_method', 'per_page', 'page']));
+                    redirect('?' . http_build_query(['invoice' => 'list', 'payment_status' => 'no_payments'] + $filters));
+                }
                 redirect('?invoice=list&q=' . $invoiceId);
             } elseif ($postAction === 'invoice_resend') {
                 $invoiceId = (int) ($_POST['id'] ?? 0);

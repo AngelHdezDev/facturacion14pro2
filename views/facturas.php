@@ -193,6 +193,7 @@
                 'payment_status' => $invoicePaymentStatus === '' ? null : $invoicePaymentStatus,
                 'per_page' => $documentPerPage];
             $invoiceClearPending = array_replace($invoiceFilters, ['pending' => null]);
+            $invoiceLiquidationUrl = '?' . http_build_query($invoiceFilters + ['page' => $invoicePage]);
             $invoiceClearPaymentStatus = array_replace($invoiceFilters, ['payment_status' => null]);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null, 'payment_status' => null]);
             $canExportInvoices = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '' || $invoicePaymentStatus !== '';
@@ -335,7 +336,7 @@
                                     <a class="button compact" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Complementos asociados</a>
                                 <?php endif; ?>
                                 <?php if ($paymentMethodCode === 'PUE' && !$showSettledStatus && $clientPortal->canIssue((int) $row['company_id'])): ?>
-                                    <form method="post" action="?invoice=list" data-confirm-sweetalert
+                                    <form method="post" action="<?= e($invoiceLiquidationUrl) ?>" data-confirm-sweetalert
                                           data-confirm="Al liquidar este movimiento debes de estar muy seguro porque tendra consecuencias contables"
                                           data-confirm-title="Liquidar factura" data-confirm-accept="Sí, liquidar">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
