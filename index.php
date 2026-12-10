@@ -68,6 +68,8 @@ if ($providerUploadApi) {
             'url' => $published['url'],
             'n8n_notificado' => $published['webhook_notified'],
             'clave_corta_id' => $published['receiver_id'],
+            'validado' => $published['validado'],
+            'message' => $published['validado'] === 0 ? PROVIDER_DOCUMENT_OUTDATED_MESSAGE : null,
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     } catch (UnexpectedValueException $exception) {
         http_response_code(422);
@@ -624,14 +626,17 @@ try {
             }
             $published = publish_provider_document($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
             $registered = $published['receiver_id'] !== null;
+            $outdated = $published['validado'] === 0;
             $message = match (true) {
+                $outdated => PROVIDER_DOCUMENT_OUTDATED_MESSAGE,
                 $registered => 'La clave corta del proveedor ya está disponible en tu cartera.',
                 $published['webhook_notified'] => 'La solicitud se envió correctamente. El sistema aún no ha confirmado el registro de la clave corta.',
                 default => 'No se pudo confirmar el envío del documento. El preingreso #' . $published['id'] . ' quedó registrado.',
             };
-            flash($registered ? 'success' : 'warning', $message, 'provider-upload');
+            flash($outdated ? 'error' : ($registered ? 'success' : 'warning'), $message, 'provider-upload');
             $_SESSION['flash']['provider_company_id'] = (int) ($_POST['provider_company_id'] ?? 0);
             $_SESSION['flash']['provider_receiver_id'] = $published['receiver_id'];
+            $_SESSION['flash']['provider_validado'] = $published['validado'];
             $returnQuery = ['invoice' => 'create'];
             if ($providerFromInvoice && isset($_GET['payment_id'])) {
                 $returnQuery['payment_id'] = (int) $_GET['payment_id'];
@@ -991,9 +996,10 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <?php if (($flash['context'] ?? null) === 'provider-upload'): ?>
         <?php
         $providerUploadSucceeded = $flash['type'] === 'success';
-        $providerNoticeTitle = match ($flash['type']) {
-            'success' => 'Proveedor registrado correctamente',
-            'warning' => 'Registro de proveedor pendiente',
+        $providerNoticeTitle = match (true) {
+            ($flash['provider_validado'] ?? null) === 0 => 'Constancia de situación fiscal desactualizada',
+            $providerUploadSucceeded => 'Proveedor registrado correctamente',
+            $flash['type'] === 'warning' => 'Registro de proveedor pendiente',
             default => 'No se pudo subir el documento',
         };
         ?>

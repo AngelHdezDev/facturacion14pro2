@@ -16,6 +16,7 @@ use App\XlsxExportService;
 
 const APP_ROOT = __DIR__ . '/..';
 const PORTAL_HOME = '?invoice=list';
+const PROVIDER_DOCUMENT_OUTDATED_MESSAGE = 'La constancia tiene más de 2 meses de antigüedad. Sube una más reciente.';
 
 function load_env(string $path): array
 {
@@ -114,7 +115,7 @@ function provider_document_link(): App\ProviderDocumentLink
     );
 }
 
-/** @return array{id: int, path: string, url: string, webhook_notified: bool, receiver_id: ?int} */
+/** @return array{id: int, path: string, url: string, webhook_notified: bool, receiver_id: ?int, validado: ?int} */
 function publish_provider_document(array $upload, int $walletId, int $operatorId): array
 {
     $storage = provider_document_storage();
@@ -122,7 +123,7 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
     try {
         $url = provider_document_link()->create($path);
         $pdo = db();
-        $columns = $pdo->query("SHOW COLUMNS FROM preingreso_provedores WHERE Field IN ('id_usuario', 'id_usario')")
+        $columns = $pdo->query("SHOW COLUMNS FROM preingreso_provedores WHERE Field IN ('id_usuario', 'id_usario', 'validado')")
             ->fetchAll(PDO::FETCH_COLUMN);
         $userColumn = match (true) {
             in_array('id_usuario', $columns, true) => 'id_usuario',
@@ -148,15 +149,29 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
 
     $notified = false;
     $receiverId = null;
+    $validated = null;
     try {
         $response = (new App\ProviderDocumentWebhook())->notify($url, $walletId);
         $notified = true;
-        $receiverId = (new App\ProviderReceiverRegistration($pdo))->save($response, $id, $walletId, $operatorId);
+        $validation = $response['validado'] ?? null;
+        if ($validation === null && in_array('validado', $columns, true)) {
+            $query = $pdo->prepare('SELECT validado FROM preingreso_provedores WHERE id = :id AND id_cartera = :wallet');
+            $query->execute(['id' => $id, 'wallet' => $walletId]);
+            $validation = $query->fetch(PDO::FETCH_ASSOC)['validado'] ?? null;
+        }
+        $validated = match ($validation) {
+            0, '0', false => 0,
+            1, '1', true => 1,
+            default => null,
+        };
+        if ($validated !== 0) {
+            $receiverId = (new App\ProviderReceiverRegistration($pdo))->save($response, $id, $walletId, $operatorId);
+        }
     } catch (Throwable $exception) {
         $step = $notified ? 'Registro de clave corta' : 'Webhook de documento de proveedor';
         error_log($step . ' #' . $id . ': ' . $exception->getMessage());
     }
-    return ['id' => $id, 'path' => $path, 'url' => $url, 'webhook_notified' => $notified, 'receiver_id' => $receiverId];
+    return ['id' => $id, 'path' => $path, 'url' => $url, 'webhook_notified' => $notified, 'receiver_id' => $receiverId, 'validado' => $validated];
 }
 
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));
