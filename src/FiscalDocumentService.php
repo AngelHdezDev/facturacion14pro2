@@ -36,11 +36,16 @@ final class FiscalDocumentService
 
     private function assertPendingInvoice(int $id): void
     {
-        $query = $this->pdo->prepare('SELECT uuid, sello_sat, cancelado, desactivado, status FROM facturas WHERE id = :id');
+        $query = $this->pdo->prepare('SELECT f.uuid, f.sello_sat, f.cancelado, f.desactivado, f.status, cc.id AS receiver_id
+            FROM facturas f LEFT JOIN claves_cortas cc ON cc.id = f.id_clave_corta AND cc.id_cliente = f.nombre
+            WHERE f.id = :id');
         $query->execute(['id' => $id]);
         $invoice = $query->fetch();
         if (!$invoice || !InvoiceRepository::isPendingDocument($invoice)) {
             throw new RuntimeException('La factura ya no está pendiente de timbrado.');
+        }
+        if ((int) $invoice['receiver_id'] <= 0) {
+            throw new RuntimeException('Selecciona una razón social para timbrar la factura.');
         }
     }
 

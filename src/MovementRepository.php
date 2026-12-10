@@ -417,11 +417,8 @@ final class MovementRepository
         $base = "SELECT p.id, p.nombre AS client_id, p.status, p.id_factura, p.id_factura_res,
                         CAST(COALESCE(c.razon, p.empresa) AS UNSIGNED) AS company_id,
                         e.id AS registered_company_id,
-                        EXISTS (
-                            SELECT 1 FROM facturas linked
-                            WHERE linked.id = p.id_factura AND linked.nombre = p.nombre AND linked.razon = e.id
-                              AND TRIM(COALESCE(linked.uuid, '')) = ''
-                        ) AS linked_invoice_pending,
+                        (linked.id IS NOT NULL AND TRIM(COALESCE(linked.uuid, '')) = '') AS linked_invoice_pending,
+                        linked.id_clave_corta AS linked_invoice_receiver_id,
                         COALESCE(e.razon, p.empresa) AS empresa, cl.nombre AS cliente,
                         COALESCE(b.nombre_corto, p.nombre_corto) AS cuenta, p.banco, p.monto,
                         COALESCE(p.saldo_acreditable, 0) AS saldo_acreditable, p.tipo_movimiento,
@@ -436,6 +433,7 @@ final class MovementRepository
                  LEFT JOIN captura c ON c.id = p.id_captura
                  LEFT JOIN bancos b ON b.id = c.nombre_corto
                  LEFT JOIN empresas e ON e.id = COALESCE(c.razon, p.empresa)
+                 LEFT JOIN facturas linked ON linked.id = p.id_factura AND linked.nombre = p.nombre AND linked.razon = e.id
                  LEFT JOIN clientes cl ON cl.id = p.nombre
                  LEFT JOIN usuarios u ON u.id = p.usuario_asigna_fac{$accountStatementJoin}";
 

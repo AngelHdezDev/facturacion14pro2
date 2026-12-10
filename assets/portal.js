@@ -821,8 +821,9 @@
     const syncInvoiceSubmitActions = () => {
         const canSubmit = invoiceDraftReady && invoiceConcept && !invoiceConcept.disabled
             && invoiceLines?.querySelector('tr[data-invoice-line]');
+        const hasReceiver = invoiceReceiver && !invoiceReceiver.disabled && Boolean(invoiceReceiver.value);
         invoiceForm?.querySelectorAll('[data-invoice-submit]').forEach((button) => {
-            button.disabled = !canSubmit;
+            button.disabled = !canSubmit || (button.name === 'stamp_on_save' && !hasReceiver);
         });
     };
 
@@ -874,6 +875,7 @@
         const request = new AbortController();
         invoiceCatalogRequests.set(select, request);
         select.disabled = true;
+        if (isInvoiceReceiver) syncInvoiceSubmitActions();
         if (type === 'concepts') {
             setInvoiceConceptAvailability(false);
         }
@@ -1039,7 +1041,10 @@
         loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
         loadInvoicePayments();
     });
-    invoiceReceiver?.addEventListener('change', updateInvoiceReceiverRegime);
+    invoiceReceiver?.addEventListener('change', () => {
+        updateInvoiceReceiverRegime();
+        syncInvoiceSubmitActions();
+    });
     invoiceTypeSwitch?.addEventListener('change', syncInvoiceType);
     invoiceMethod?.addEventListener('change', syncInvoicePaymentFields);
     invoiceCompany?.addEventListener('change', () => {
@@ -1073,9 +1078,10 @@
         const loadingConcepts = loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept);
         if (invoiceFormState) {
             Promise.all([loadingReceivers, loadingConcepts]).then(() => {
-                if (invoiceDraft && (invoiceReceiver.disabled || invoiceConcept.disabled)) return;
+                if (invoiceDraft && invoiceConcept.disabled) return;
                 if (!registeredProviderReceiver && !invoiceReceiver.disabled) {
-                    invoiceReceiver.value = String(invoiceFormState.receiver_id ?? '');
+                    const receiverId = String(invoiceFormState.receiver_id ?? '');
+                    invoiceReceiver.value = Array.from(invoiceReceiver.options).some((option) => option.value === receiverId) ? receiverId : '';
                     invoiceReceiver.dispatchEvent(new Event('change', {bubbles: true}));
                 }
                 const options = new Map(Array.from(invoiceConcept.options, (option) => [option.value, option]));

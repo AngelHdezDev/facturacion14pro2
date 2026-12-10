@@ -47,6 +47,7 @@ final class ClientPortalAccess
         }
         if (array_key_exists('movement_company', $query)) {
             if (($query['invoice'] ?? '') !== 'create'
+                && !(($query['invoice'] ?? '') === 'edit' && isset($query['payment_id'], $query['id']))
                 && !(($query['invoice'] ?? '') === 'list' && $method === 'POST' && isset($query['payment_id'], $query['id']))
                 && !in_array($query['complement'] ?? '', ['create', 'detail'], true)
                 && ($query['document'] ?? '') !== 'invoice_pdf') {

@@ -321,13 +321,18 @@
                                                     <?php if ($invoiceViaMovement) $invoiceLink['payment_id'] = (int) $row['id']; ?>
                                                     <a data-record-action data-action-label="Mostrar factura" data-action-icon="document" href="?<?= e(http_build_query($invoiceLink)) ?>" target="_blank" rel="noopener">Mostrar factura</a>
                                                     <?php if ($invoiceViaMovement && !empty($row['linked_invoice_pending'])): ?>
-                                                        <?php $stampLink = ['invoice' => 'list', 'id' => $displayMovementInvoiceId] + $movementCreateQuery; ?>
-                                                        <form method="post" action="?<?= e(http_build_query($stampLink)) ?>" data-confirm="¿Timbrar fiscalmente la factura #<?= e($displayMovementInvoiceId) ?>?" data-confirm-title="Timbrar factura">
-                                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                                            <input type="hidden" name="action" value="invoice_stamp">
-                                                            <input type="hidden" name="id" value="<?= e($displayMovementInvoiceId) ?>">
-                                                            <button type="submit" data-record-action data-action-label="Timbrar factura" data-action-icon="✓">Timbrar factura</button>
-                                                        </form>
+                                                        <?php if ((int) $row['linked_invoice_receiver_id'] <= 0): ?>
+                                                            <?php $editLink = ['invoice' => 'edit', 'id' => $displayMovementInvoiceId] + $movementCreateQuery; ?>
+                                                            <a data-record-action data-action-label="Editar prefactura" data-action-icon="✎" href="?<?= e(http_build_query($editLink)) ?>">Editar prefactura</a>
+                                                        <?php else: ?>
+                                                            <?php $stampLink = ['invoice' => 'list', 'id' => $displayMovementInvoiceId] + $movementCreateQuery; ?>
+                                                            <form method="post" action="?<?= e(http_build_query($stampLink)) ?>" data-confirm="¿Timbrar fiscalmente la factura #<?= e($displayMovementInvoiceId) ?>?" data-confirm-title="Timbrar factura">
+                                                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                                                <input type="hidden" name="action" value="invoice_stamp">
+                                                                <input type="hidden" name="id" value="<?= e($displayMovementInvoiceId) ?>">
+                                                                <button type="submit" data-record-action data-action-label="Timbrar factura" data-action-icon="✓">Timbrar factura</button>
+                                                            </form>
+                                                        <?php endif; ?>
                                                     <?php endif; ?>
                                                 <?php endif; ?>
                                                 <?php if ($movementComplementId > 0): ?>

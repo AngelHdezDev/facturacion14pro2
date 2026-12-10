@@ -53,7 +53,7 @@
                         <?php else: ?>
                             <label class="field"><span>Cartera</span><select name="client_id" id="invoiceClient" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
                         <?php endif; ?>
-                        <label class="field"><span>Razón social / clave corta *</span><select name="receiver_id" id="invoiceReceiver" aria-describedby="invoiceReceiverCatalogStatus invoiceReceiverRegime" required disabled><option value="">Selecciona primero una empresa emisora…</option></select><small id="invoiceReceiverCatalogStatus" role="status"></small><small id="invoiceReceiverRegime" aria-live="polite"></small></label>
+                        <label class="field"><span>Razón social / clave corta</span><select name="receiver_id" id="invoiceReceiver" aria-describedby="invoiceReceiverHint invoiceReceiverCatalogStatus invoiceReceiverRegime" disabled><option value="">Selecciona primero una empresa emisora…</option></select><small id="invoiceReceiverHint">Obligatoria para timbrar.</small><small id="invoiceReceiverCatalogStatus" role="status"></small><small id="invoiceReceiverRegime" aria-live="polite"></small></label>
                         <label class="field" data-invoice-advanced hidden><span>Método de pago *</span><select name="method_id" id="invoiceMethod" required><?php foreach ($invoiceData['methods'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(strtoupper(trim((string) $item['clave']))) ?>" <?= strtoupper(trim((string) $item['clave'])) === 'PUE' ? 'selected' : '' ?>><?= e($item['clave']) ?> · <?= e($item['metodo_pago']) ?></option><?php endforeach; ?></select></label>
                         <label class="field" id="invoicePaymentFormField"><span>Forma de pago *</span><select name="form_id" id="invoicePaymentForm" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['forms'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(str_pad(trim((string) $item['clave']), 2, '0', STR_PAD_LEFT)) ?>" <?= (int) $item['clave'] === 3 ? 'selected' : '' ?>><?= e(str_pad((string) $item['clave'], 2, '0', STR_PAD_LEFT)) ?> · <?= e($item['forma_pago']) ?></option><?php endforeach; ?></select></label>
                         <input type="hidden" name="form_id" id="invoiceFixedPaymentForm" disabled>
@@ -182,7 +182,7 @@
             <?php
             $invoiceSearch = $documentListSearch;
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
-            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
+            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentMethod);
             $invoiceTotal = $invoicePendingOnly ? $invoicePendingCount
                 : invoice_repository()->countForList($invoiceSearch, $invoiceFrom, $invoiceTo, false, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
             $invoiceLastPage = max(1, (int) ceil($invoiceTotal / $documentPerPage));
@@ -193,7 +193,7 @@
                 'payment_method' => $invoicePaymentMethod === '' ? null : $invoicePaymentMethod,
                 'payment_status' => $invoicePaymentStatus === '' ? null : $invoicePaymentStatus,
                 'per_page' => $documentPerPage];
-            $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1']);
+            $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1', 'payment_status' => null]);
             $invoiceClearPaymentStatus = array_replace($invoiceFilters, ['payment_status' => null]);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null, 'payment_status' => null]);
             $canExportInvoices = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '' || $invoicePaymentStatus !== '';
@@ -225,14 +225,16 @@
                                 <?php endforeach; ?>
                             </div>
                         </fieldset>
-                        <fieldset class="movement-date-type invoice-payment-filter" data-invoice-payment-filter>
-                            <legend>Estado de pago</legend>
-                            <div>
-                                <?php foreach ($invoicePaymentStatusOptions as $paymentStatus => $label): ?>
-                                    <label><input type="radio" name="payment_status" value="<?= e($paymentStatus) ?>"<?= $invoicePaymentStatus === $paymentStatus ? ' checked' : '' ?>><span><?= e($label) ?></span></label>
-                                <?php endforeach; ?>
-                            </div>
-                        </fieldset>
+                        <?php if (!$invoicePendingOnly): ?>
+                            <fieldset class="movement-date-type invoice-payment-filter" data-invoice-payment-filter>
+                                <legend>Estado de pago</legend>
+                                <div>
+                                    <?php foreach ($invoicePaymentStatusOptions as $paymentStatus => $label): ?>
+                                        <label><input type="radio" name="payment_status" value="<?= e($paymentStatus) ?>"<?= $invoicePaymentStatus === $paymentStatus ? ' checked' : '' ?>><span><?= e($label) ?></span></label>
+                                    <?php endforeach; ?>
+                                </div>
+                            </fieldset>
+                        <?php endif; ?>
                         <button class="button" type="submit">Buscar</button>
                         <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver prefacturas (' . number_format($invoicePendingCount) . ')' ?></a>
                         <?php if ($invoicePaymentStatus !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearPaymentStatus)) ?>">Quitar filtro de saldo</a><?php endif; ?>
@@ -250,7 +252,9 @@
                 <?php endif; ?>
                 <div class="table-wrap"><table class="movement-table invoice-table" data-invoice-status-token="<?= e(csrf_token()) ?>"><thead><tr>
                     <?php if ($invoicePendingOnly): ?><th><input type="checkbox" id="prefacturaSelectAll" aria-label="Seleccionar todas las prefacturas de esta página" disabled></th><?php endif; ?>
-                    <th class="invoice-id-cell">ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Saldo pendiente</th><th>Total</th><th>Fecha</th>
+                    <th class="invoice-id-cell">ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th>
+                    <?php if (!$invoicePendingOnly): ?><th>Saldo pendiente</th><?php endif; ?>
+                    <th>Total</th><th>Fecha</th>
                     <th<?= $invoicePendingOnly ? '' : ' class="invoice-issued-actions-heading"' ?>>Acciones</th>
                 </tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?>
                 <?php
@@ -269,15 +273,35 @@
                     <?php endif; ?>
                     <td class="invoice-id-cell"><strong>#<?= e($row['id']) ?></strong><small><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></small></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
-                    <td><span class="movement-cell-main"><?= e($row['cliente']) ?></span><span class="movement-cell-secondary"><?= e($row['rfc']) ?> · <?= e($row['receptor']) ?></span></td>
-                    <td><span class="movement-cell-main"><?= e($row['metodo_pago']) ?></span><span class="movement-cell-secondary"><?= e($row['forma_pago']) ?> · <?= e($row['status_pago']) ?><?= $row['id_pago'] ? ' · Pago #' . e($row['id_pago']) : '' ?></span></td>
+                    <td><strong class="invoice-receiver-name"><?= e(implode(' · ', array_filter([trim((string) $row['rfc']), trim((string) $row['receptor'])])) ?: 'Sin razón social') ?></strong></td>
                     <td>
-                        <span class="movement-cell-main"><?= (int) $row['is_settled'] === 1 ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span>
-                        <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>
-                        <?php if ($invoicePaymentCount > 0): ?>
-                            <span class="movement-cell-secondary"><?= $invoicePaymentCount ?> <?= $invoicePaymentCount === 1 ? 'pago' : 'pagos' ?></span>
+                        <?php
+                        $paymentMethodLabel = trim((string) $row['metodo_pago']);
+                        $paymentMethodCode = strtoupper(trim((string) $row['method_code']));
+                        $paymentMethodNames = ['PUE' => 'Pago en una sola exhibición', 'PPD' => 'Pago en parcialidades o diferido'];
+                        $hasPaymentMethodCode = isset($paymentMethodNames[$paymentMethodCode]);
+                        if ($hasPaymentMethodCode) {
+                            $paymentMethodLabel = preg_replace('/\s*\(' . $paymentMethodCode . '\)$/i', '', $paymentMethodLabel);
+                            if ($paymentMethodLabel === '' || strcasecmp($paymentMethodLabel, $paymentMethodCode) === 0) {
+                                $paymentMethodLabel = $paymentMethodNames[$paymentMethodCode];
+                            }
+                        }
+                        ?>
+                        <?php if ($hasPaymentMethodCode): ?>
+                            <span class="invoice-payment-code invoice-payment-code-<?= e(strtolower($paymentMethodCode)) ?>"><?= e($paymentMethodCode) ?></span>
                         <?php endif; ?>
+                        <strong class="invoice-payment-method"><?= e($paymentMethodLabel ?: '—') ?></strong>
+                        <span class="movement-cell-secondary"><?= e(implode(' · ', array_filter([$row['forma_pago'], $row['id_pago'] ? 'Pago #' . $row['id_pago'] : '']))) ?></span>
                     </td>
+                    <?php if (!$invoicePendingOnly): ?>
+                        <td>
+                            <span class="movement-cell-main"><?= (int) $row['is_settled'] === 1 ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span>
+                            <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>
+                            <?php if ($invoicePaymentCount > 0): ?>
+                                <span class="movement-cell-secondary"><?= $invoicePaymentCount ?> <?= $invoicePaymentCount === 1 ? 'pago' : 'pagos' ?></span>
+                            <?php endif; ?>
+                        </td>
+                    <?php endif; ?>
                     <td><?= e(report_value($row['total_iva'], 'money')) ?></td>
                     <td><time class="invoice-date" datetime="<?= e($row['fecha']) ?>"><?= e(display_date($row['fecha'], true)) ?></time></td>
                     <td>
@@ -303,7 +327,7 @@
                                     <a data-record-action data-action-icon="✎" href="?invoice=edit&amp;id=<?= e($row['id']) ?>">Editar prefactura</a>
                                 <?php endif; ?>
                                 <a data-record-action data-action-icon="↓" href="?document=invoice_pre_pdf&amp;id=<?= e($row['id']) ?>" download>Descargar PDF</a>
-                                <?php if ($clientPortal->canIssue((int) $row['company_id'])): ?>
+                                <?php if ($row['receiver_id'] && $clientPortal->canIssue((int) $row['company_id'])): ?>
                                     <form method="post" action="<?= e($invoiceActionUrl) ?>" data-confirm="¿Timbrar la prefactura #<?= e($row['id']) ?>? Esta operación emitirá el CFDI."
                                           data-confirm-title="Timbrar factura" data-confirm-accept="Confirmar y timbrar">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -328,7 +352,7 @@
                         <?php endif; ?>
                     </td>
                 </tr><?php endforeach; ?>
-                        <tr data-invoice-empty<?= $invoiceResult['rows'] === [] ? '' : ' hidden' ?>><td colspan="<?= $invoicePendingOnly ? 9 : 8 ?>" class="empty"><?= $invoiceHasSearchFilters
+                        <tr data-invoice-empty<?= $invoiceResult['rows'] === [] ? '' : ' hidden' ?>><td colspan="8" class="empty"><?= $invoiceHasSearchFilters
                             ? ($invoicePendingOnly ? 'No se encontraron prefacturas con los filtros activos.' : 'No se encontraron facturas con los filtros activos.')
                             : ($invoicePendingOnly ? 'No hay prefacturas pendientes de timbrado.' : 'No hay facturas para mostrar.') ?></td></tr>
                 </tbody></table></div>

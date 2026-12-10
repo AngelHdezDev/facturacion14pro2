@@ -117,7 +117,7 @@ if (isset($_GET['movement_company'])) {
         if (isset($_GET['payment_id'])) {
             $movementPaymentId = filter_var($_GET['payment_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             $linkedDocument = match (true) {
-                ($_GET['document'] ?? '') === 'invoice_pdf' || ($_GET['invoice'] ?? '') === 'list' => 'factura',
+                ($_GET['document'] ?? '') === 'invoice_pdf' || in_array($_GET['invoice'] ?? '', ['list', 'edit'], true) => 'factura',
                 ($_GET['complement'] ?? '') === 'detail' => 'complemento',
                 default => null,
             };
@@ -391,7 +391,7 @@ $requestedPaymentMethod = $_GET['payment_method'] ?? '';
 $invoicePaymentMethod = in_array($requestedPaymentMethod, ['PPD', 'PUE'], true) ? $requestedPaymentMethod : '';
 $invoicePaymentStatusOptions = ['' => 'Todas', 'settled' => 'Liquidadas', 'no_payments' => 'Sin pagos'];
 $requestedPaymentStatus = $_GET['payment_status'] ?? '';
-$invoicePaymentStatus = is_string($requestedPaymentStatus) && isset($invoicePaymentStatusOptions[$requestedPaymentStatus])
+$invoicePaymentStatus = !$invoicePendingOnly && is_string($requestedPaymentStatus) && isset($invoicePaymentStatusOptions[$requestedPaymentStatus])
     ? $requestedPaymentStatus : '';
 $documentListSearch = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 160) : '';
 $documentPageSizes = [25, 50, 100, 500];
@@ -469,8 +469,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
         if ($search === '' && $dateFrom === '' && $dateTo === '' && !$hasInvoicePaymentStatus) {
             http_response_code(422);
             header('Content-Type: text/plain; charset=UTF-8');
-            echo $invoiceModule ? 'Ingresa una búsqueda, elige una fecha o selecciona un estado de pago para exportar las facturas.'
-                : 'Ingresa una búsqueda o una fecha para exportar los complementos.';
+            echo match (true) {
+                $invoicePendingOnly => 'Ingresa una búsqueda o una fecha para exportar las prefacturas.',
+                $invoiceModule => 'Ingresa una búsqueda, elige una fecha o selecciona un estado de pago para exportar las facturas.',
+                default => 'Ingresa una búsqueda o una fecha para exportar los complementos.',
+            };
             exit;
         }
         if ($invoiceModule) {
@@ -484,6 +487,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
                 'saldo_pendiente' => 'Saldo pendiente', 'estado_fiscal' => 'Estado fiscal',
                 'usuario' => 'Usuario',
             ];
+            if ($invoicePendingOnly) {
+                unset($headers['saldo_pendiente']);
+            }
             $rows = array_map(static fn (array $row): array => [
                 'id' => (int) $row['id'], 'fecha' => (string) $row['fecha'],
                 'serie' => (string) ($row['serie'] ?? ''), 'folio' => (string) ($row['folio'] ?? ''),
@@ -494,7 +500,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? '') === 'xlsx'
                 'forma_pago' => (string) ($row['forma_pago'] ?? ''),
                 'status_pago' => (string) ($row['status_pago'] ?? ''),
                 'total' => (float) ($row['total_iva'] ?? 0),
-                'saldo_pendiente' => (float) ($row['saldo_pendiente'] ?? 0),
+                'saldo_pendiente' => isset($row['saldo_pendiente']) ? (float) $row['saldo_pendiente'] : null,
                 'estado_fiscal' => (string) (($row['status'] ?? '') ?: (($row['uuid'] ?? '') !== '' ? 'Timbrada' : (($row['status_error'] ?? '') ?: 'Pendiente'))),
                 'usuario' => (string) ($row['usuario'] ?? ''),
             ], $sourceRows);
@@ -635,6 +641,7 @@ try {
         if ($movementPaymentId !== null) {
             $validMovementAction = match (true) {
                 $invoiceView === 'create' => $postAction === 'invoice_create',
+                $invoiceView === 'edit' => $postAction === 'invoice_update',
                 $invoiceView === 'list' => $postAction === 'invoice_stamp'
                     && (int) ($_POST['id'] ?? 0) === $movementDocumentId,
                 $complementView === 'create' => $postAction === 'complement_create'
@@ -738,9 +745,9 @@ try {
                     }
                     if ($isEditingInvoice) {
                         $invoiceId = (int) $id;
-                        $savedRevision = invoice_repository()->updatePending($invoiceId, $_POST);
+                        $savedRevision = invoice_repository()->updatePending($invoiceId, $_POST, requireReceiver: $stampOnSave);
                     } else {
-                        $invoiceId = invoice_repository()->create($_POST, $operatorId, $movementCompanyId, $movementPaymentId);
+                        $invoiceId = invoice_repository()->create($_POST, $operatorId, $movementCompanyId, $movementPaymentId, requireReceiver: $stampOnSave);
                     }
                     if (!$stampOnSave) {
                         flash('success', $isEditingInvoice
@@ -825,7 +832,7 @@ if ($invoiceView === 'edit') {
         $invoiceDraft = invoice_repository()->pendingDraft((int) $id);
     } catch (RuntimeException $exception) {
         flash('error', $exception->getMessage());
-        redirect('?invoice=list&pending=1');
+        redirect($movementReturnUrl ?? '?invoice=list&pending=1');
     }
 }
 if ($complementView === 'create' && isset($_GET['invoice_id']) && $movementPaymentId === null) {
@@ -884,7 +891,7 @@ $captureReturnQuery = $captureMovementId > 0 ? array_intersect_key($_GET, array_
 [$backUrl, $backLabel] = match (true) {
     $companyModule => [app_url(PORTAL_HOME), 'Volver a Facturas'],
     $invoiceView === 'provider-upload' => ['?invoice=create', 'Volver a crear factura'],
-    $invoiceView === 'edit' => ['?invoice=list&pending=1', 'Volver'],
+    $invoiceView === 'edit' && $movementReturnUrl === null => ['?invoice=list&pending=1', 'Volver'],
     $movementReturnUrl !== null => [$movementReturnUrl, 'Volver a movimientos'],
     $invoiceView === 'create' => ['?invoice=list', 'Volver'],
     $invoiceView === 'complements' => ['?invoice=list', 'Volver a facturas'],

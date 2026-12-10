@@ -18,11 +18,12 @@ final class InvoiceRepository
     {
     }
 
-    public static function catalogJoins(): string
+    public static function catalogJoins(bool $includeWithoutReceiver = false): string
     {
         return 'INNER JOIN clientes c ON c.id = f.nombre
-            INNER JOIN empresas e ON e.id = f.razon
-            INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta';
+            INNER JOIN empresas e ON e.id = f.razon ' . ($includeWithoutReceiver
+            ? 'LEFT JOIN claves_cortas cc ON cc.id = f.id_clave_corta AND cc.id_cliente = f.nombre'
+            : 'INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta');
     }
 
     private function listConditions(
@@ -82,7 +83,7 @@ final class InvoiceRepository
             $params['date_to'] = (new \DateTimeImmutable($dateTo))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         }
         $paymentSql = null;
-        if ($paymentStatus !== '') {
+        if ($paymentStatus !== '' && $pendingStampOnly !== true) {
             $paymentSql = $this->paymentBalanceSql();
             $where .= ' AND (' . $paymentSql['state'] . ') = :payment_status';
             $params['payment_status'] = $paymentStatus;
@@ -153,7 +154,7 @@ final class InvoiceRepository
     ): int {
         [$where, $params, $paymentSql] = $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly,
             paymentMethod: $paymentMethod, paymentStatus: $paymentStatus);
-        $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins() . ($paymentSql['join'] ?? '') . ' ' . $where);
+        $query = $this->pdo->prepare('SELECT COUNT(*) FROM facturas f ' . self::catalogJoins($pendingStampOnly) . ($paymentSql['join'] ?? '') . ' ' . $where);
         $query->execute($params);
         return (int) $query->fetchColumn();
     }
@@ -182,6 +183,11 @@ final class InvoiceRepository
         ];
     }
 
+    private function visiblePaymentIdSql(string $paymentScope): string
+    {
+        return $this->portal === null ? 'f.id_pago' : "(SELECT p.id FROM pagos p WHERE p.id = f.id_pago{$paymentScope})";
+    }
+
     private function paymentBalanceSql(): array
     {
         $paymentScope = $this->portal?->scope('p.nombre') ?? '';
@@ -195,8 +201,7 @@ final class InvoiceRepository
                 INNER JOIN facturas_complementos fc ON fc.id = rel.id_complemento
                 GROUP BY rel.id_factura
             ) pagos_factura ON pagos_factura.id_factura = f.id ';
-        $paymentId = $this->portal === null ? 'f.id_pago' :
-            "(SELECT p.id FROM pagos p WHERE p.id = f.id_pago{$paymentScope})";
+        $paymentId = $this->visiblePaymentIdSql($paymentScope);
         $difference = 'ROUND(COALESCE(f.total_iva, 0) - COALESCE(pagos_factura.total_pagado, 0), 2)';
         $linkedPayment = "EXISTS (SELECT 1 FROM relacion_factura_pago rel_pago
             INNER JOIN pagos p ON p.id = rel_pago.id_pago
@@ -224,23 +229,29 @@ final class InvoiceRepository
     ): array {
         [$where, $params, $paymentSql] = $this->listConditions($search, $dateFrom, $dateTo, $pendingStampOnly, $automaticOnly,
             paymentMethod: $paymentMethod, paymentStatus: $paymentStatus);
-        $paymentSql ??= $this->paymentBalanceSql();
-        $joins = ' FROM facturas f ' . self::catalogJoins() . '
+        if (!$pendingStampOnly) {
+            $paymentSql ??= $this->paymentBalanceSql();
+        }
+        $paymentId = $paymentSql['paymentId'] ?? $this->visiblePaymentIdSql($this->portal?->scope('p.nombre') ?? '');
+        $paymentColumns = $paymentSql === null
+            ? 'NULL AS saldo_pendiente, 0 AS is_settled, 0 AS cantidad_pagos, 0 AS has_visible_complements'
+            : $paymentSql['balance'] . ' AS saldo_pendiente, ' . $paymentSql['settled'] . ' AS is_settled,
+                CASE WHEN f.metodo_pago = 2 THEN COALESCE(pagos_factura.cantidad_pagos, 0) ELSE 0 END AS cantidad_pagos,
+                COALESCE(pagos_factura.has_visible_complements, 0) AS has_visible_complements';
+        $joins = ' FROM facturas f ' . self::catalogJoins($pendingStampOnly) . '
             LEFT JOIN formas_pago fp ON fp.id = f.forma_pago
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
-            LEFT JOIN usuarios u ON u.id = f.usuario_crea ' . $paymentSql['join'];
+            LEFT JOIN usuarios u ON u.id = f.usuario_crea ' . ($paymentSql['join'] ?? '');
         $pagination = $limit === null ? '' : " LIMIT {$limit} OFFSET {$offset}";
         $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.serie, f.folio, f.total_iva, f.uuid, f.token,
             f.sello_sat, f.cancelado, f.desactivado, f.retencion_isr_tasa, f.retencion_iva_tasa,
             CASE WHEN TRIM(COALESCE(f.xml_firmado, "")) <> "" THEN 1 ELSE 0 END AS has_signed_xml,
-            f.status, f.status_error, f.status_pago, ' . $paymentSql['paymentId'] . ' AS id_pago, f.metodo_pago AS method_id,
-            f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
-            ' . $paymentSql['balance'] . ' AS saldo_pendiente, ' . $paymentSql['settled'] . ' AS is_settled,
-            CASE WHEN f.metodo_pago = 2 THEN COALESCE(pagos_factura.cantidad_pagos, 0) ELSE 0 END AS cantidad_pagos,
-            COALESCE(pagos_factura.has_visible_complements, 0) AS has_visible_complements,
+            f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
+            f.nombre AS client_id, f.razon AS company_id, cc.id AS receiver_id,
+            ' . $paymentColumns . ',
             c.nombre AS cliente, c.correo AS cliente_correo,
             e.razon AS empresa, cc.razon_social AS receptor, cc.rfc,
-            fp.forma_pago, mp.metodo_pago, COALESCE(u.nombre, "AUTO") AS usuario' .
+            fp.forma_pago, mp.metodo_pago, mp.clave AS method_code, COALESCE(u.nombre, "AUTO") AS usuario' .
             $joins . $where . ' ORDER BY f.id DESC' . $pagination);
         $query->execute($params);
         return $query->fetchAll();
@@ -449,9 +460,9 @@ final class InvoiceRepository
         return $complement === false ? null : $complement;
     }
 
-    public function create(array $input, int $operatorId, ?int $movementCompanyId = null, ?int $movementPaymentId = null): int
+    public function create(array $input, int $operatorId, ?int $movementCompanyId = null, ?int $movementPaymentId = null, bool $requireReceiver = false): int
     {
-        return $this->save($input, $operatorId, $movementCompanyId, movementPaymentId: $movementPaymentId);
+        return $this->save($input, $operatorId, $movementCompanyId, movementPaymentId: $movementPaymentId, requireReceiver: $requireReceiver);
     }
 
     public static function isPendingDocument(array $invoice): bool
@@ -525,24 +536,31 @@ final class InvoiceRepository
         }
     }
 
-    public function updatePending(int $id, array $input): string
+    public function updatePending(int $id, array $input, bool $requireReceiver = false): string
     {
-        return $this->withWriteLock($id, function () use ($id, $input): string {
+        return $this->withWriteLock($id, function () use ($id, $input, $requireReceiver): string {
             $draft = $this->pendingDraft($id);
             $input['company_id'] = $draft['company_id'];
             $input['client_id'] = $draft['client_id'];
             unset($input['payment_id']);
-            $this->save($input, 0, null, $id);
+            $this->save($input, 0, null, $id, requireReceiver: $requireReceiver);
             return $this->pendingDraft($id)['revision'];
         });
     }
 
-    private function save(array $input, int $operatorId, ?int $movementCompanyId, ?int $draftId = null, ?int $movementPaymentId = null): int
+    private function save(array $input, int $operatorId, ?int $movementCompanyId, ?int $draftId = null, ?int $movementPaymentId = null, bool $requireReceiver = false): int
     {
         $companyId = (int) ($input['company_id'] ?? 0);
         $clientId = (int) ($input['client_id'] ?? 0);
-        $receiverId = (int) ($input['receiver_id'] ?? 0);
-        if ($receiverId <= 0 || !in_array($receiverId, array_map('intval', array_column($this->receivers($clientId, $companyId), 'id')), true)) {
+        $receiver = $input['receiver_id'] ?? '';
+        $receiverId = $receiver === '' ? 0 : filter_var($receiver, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($receiverId === 0) {
+            if ($requireReceiver) {
+                throw new RuntimeException('Selecciona una razón social para timbrar la factura.');
+            }
+            $this->portal?->assertWallet($clientId);
+            $this->portal?->assertCompanyInContext($companyId);
+        } elseif ($receiverId === false || !in_array($receiverId, array_map('intval', array_column($this->receivers($clientId, $companyId), 'id')), true)) {
             throw new RuntimeException('La razón social no está permitida para la empresa emisora seleccionada.');
         }
         $invoiceType = strtolower(trim((string) ($input['tipo_factura'] ?? $input['invoice_type'] ?? 'sencilla')));
