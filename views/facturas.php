@@ -282,7 +282,7 @@
                     <td class="invoice-id-cell"><strong>#<?= e($row['id']) ?></strong><small><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></small></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td>
-                        <span class="movement-cell-main"><?= e(trim((string) $row['receptor']) ?: 'Sin razón social') ?></span>
+                        <span class="movement-cell-main invoice-receiver-name"><?= e(trim((string) $row['receptor']) ?: 'Sin razón social') ?></span>
                         <?php if (trim((string) $row['rfc']) !== ''): ?><span class="movement-cell-secondary"><?= e(trim((string) $row['rfc'])) ?></span><?php endif; ?>
                     </td>
                     <td>
@@ -300,13 +300,13 @@
                         <?php if ($hasPaymentMethodCode): ?>
                             <span class="invoice-payment-code invoice-payment-code-<?= e(strtolower($paymentMethodCode)) ?>"><?= e($paymentMethodCode) ?></span>
                         <?php endif; ?>
-                        <strong class="invoice-payment-method"><?= e($paymentMethodLabel ?: '—') ?></strong>
+                        <span class="invoice-payment-method"><?= e($paymentMethodLabel ?: '—') ?></span>
                         <span class="movement-cell-secondary"><?= e(implode(' · ', array_filter([$row['forma_pago'], $row['id_pago'] ? 'Pago #' . $row['id_pago'] : '']))) ?></span>
                     </td>
                     <?php if (!$invoicePendingOnly): ?>
                         <td>
                             <span class="operation-badge invoice-status <?= $isSettled ? 'invoice-status-settled' : 'invoice-status-unsettled' ?>"><?= $isSettled ? 'Liquidada' : 'No liquidada' ?></span>
-                            <?php if (!$isSettled): ?>
+                            <?php if (!$isSettled && $paymentMethodCode !== 'PUE'): ?>
                                 <span class="movement-cell-secondary"><?= e(report_value($row['saldo_pendiente'], 'money')) ?></span>
                             <?php endif; ?>
                             <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>

@@ -389,7 +389,7 @@ $invoicePendingOnly = $invoiceView === 'list' && ($_GET['pending'] ?? '') === '1
 $invoiceAutomaticOnly = $invoiceView === 'list' && ($_GET['automatic'] ?? '') === '1';
 $requestedPaymentMethod = $_GET['payment_method'] ?? '';
 $invoicePaymentMethod = in_array($requestedPaymentMethod, ['PPD', 'PUE'], true) ? $requestedPaymentMethod : '';
-$invoicePaymentStatusOptions = ['' => 'Todas', 'settled' => 'Liquidadas', 'no_payments' => 'No liquidados'];
+$invoicePaymentStatusOptions = ['' => 'Todas', 'settled' => 'Liquidadas', 'no_payments' => 'No liquidadas'];
 $requestedPaymentStatus = $_GET['payment_status'] ?? '';
 $invoicePaymentStatus = !$invoicePendingOnly && is_string($requestedPaymentStatus) && isset($invoicePaymentStatusOptions[$requestedPaymentStatus])
     ? $requestedPaymentStatus : '';

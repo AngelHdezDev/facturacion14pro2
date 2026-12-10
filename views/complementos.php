@@ -138,7 +138,7 @@
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? 'P') . ($row['folio_interno'] ?? $row['folio'] ?? '')) ?></span><span class="movement-cell-secondary"><b>Fecha:</b> <time datetime="<?= e($row['fecha_pago'] ?? '') ?>"><?= e(display_date($row['fecha_pago'] ?? '', true)) ?></time></span></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa'] ?: '—') ?></span><span class="movement-cell-secondary"><?= e($row['facturas_relacionadas']) ?> factura(s)</span></td>
                     <td>
-                        <span class="movement-cell-main"><?= e(trim((string) $row['receptor']) ?: 'Sin razón social') ?></span>
+                        <span class="movement-cell-main invoice-receiver-name"><?= e(trim((string) $row['receptor']) ?: 'Sin razón social') ?></span>
                         <?php if (trim((string) $row['rfc']) !== ''): ?><span class="movement-cell-secondary"><?= e(trim((string) $row['rfc'])) ?></span><?php endif; ?>
                     </td>
                     <td><span class="movement-cell-main"><?= e(trim((string) ($row['forma_pago'] ?? '—'))) ?></span><span class="movement-cell-secondary">Tratamiento <?= e($row['tipo_complemento'] ?: 'T') ?></span></td>
