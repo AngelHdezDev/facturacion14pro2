@@ -10,7 +10,7 @@
             <?php
             $isEditingInvoice = $invoiceDraft !== null;
             $invoiceData = invoice_repository()->formData();
-            $invoiceReturningFromProvider = !$isEditingInvoice && ($flash['context'] ?? '') === 'provider-upload';
+            $invoiceReturningFromProvider = ($flash['context'] ?? '') === 'provider-upload';
             $invoiceProviderReceiverId = $invoiceReturningFromProvider ? (int) ($flash['provider_receiver_id'] ?? 0) : 0;
             $invoiceInitialCompanyId = (int) ($invoiceDraft['company_id'] ?? $invoicePaymentPrefill['company_id']
                 ?? ($invoiceReturningFromProvider ? ($flash['provider_company_id'] ?? 0) : 0));
@@ -27,7 +27,13 @@
             }
             ?>
             <?php if ($isEditingInvoice): ?>
-                <section class="report-intro"><p>Prefactura <?= e($invoiceDraft['serie'] . '-' . $invoiceDraft['folio']) ?> · Pendiente de timbrado</p><a class="button" href="?document=invoice_pre_pdf&amp;id=<?= e($invoiceDraft['id']) ?>">Descargar PDF</a></section>
+                <section class="report-intro">
+                    <p>Prefactura <?= e($invoiceDraft['serie'] . '-' . $invoiceDraft['folio']) ?> · Pendiente de timbrado</p>
+                    <div class="panel-actions">
+                        <a class="button" href="?document=invoice_pre_pdf&amp;id=<?= e($invoiceDraft['id']) ?>">Descargar PDF</a>
+                        <button type="button" class="button primary" id="openInvoiceProvider" aria-haspopup="dialog" aria-controls="invoiceProviderDialog">+ Agregar proveedor</button>
+                    </div>
+                </section>
             <?php else: ?>
                 <section class="report-intro">
                     <p>Genera facturas con los catálogos de empresas, clientes, razones sociales, conceptos y claves fiscales de Sistema 14.</p>
@@ -35,7 +41,7 @@
                 </section>
             <?php endif; ?>
             <form method="post" id="invoiceForm" data-confirm="<?= $isEditingInvoice ? '¿Guardar los cambios de la prefactura?' : '¿Guardar esta factura y todos sus conceptos?' ?>" data-confirm-title="Confirmar factura"<?= $isEditingInvoice ? ' data-invoice-draft="' . e(json_encode(App\PortalText::repairValues($invoiceDraft), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)) . '"' : '' ?>
-                  <?= $invoiceReturningFromProvider ? 'data-provider-return' : '' ?>
+                  <?= $invoiceReturningFromProvider && !$isEditingInvoice ? 'data-provider-return' : '' ?>
                   <?php if ($invoiceProviderReceiverId > 0): ?> data-provider-receiver="<?= $invoiceProviderReceiverId ?>"<?php endif; ?>>
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="<?= $isEditingInvoice ? 'invoice_update' : 'invoice_create' ?>">
                 <?php if ($isEditingInvoice): ?>
@@ -100,18 +106,19 @@
                     </div>
                 </section>
             </form>
-            <?php if (!$isEditingInvoice): ?>
-                <dialog id="invoiceProviderDialog" class="provider-upload-dialog" aria-labelledby="provider-document-title">
-                    <div class="panel provider-upload-panel">
-                        <?php
-                        $providerFormAction = $withMovementReturn('?invoice=create' . ($invoicePaymentPrefill
-                            ? '&payment_id=' . (int) $invoicePaymentPrefill['id'] : ''));
-                        $providerInDialog = true;
-                        require __DIR__ . '/provider-upload-form.php';
-                        ?>
-                    </div>
-                </dialog>
-            <?php endif; ?>
+            <dialog id="invoiceProviderDialog" class="provider-upload-dialog" aria-labelledby="provider-document-title">
+                <div class="panel provider-upload-panel">
+                    <?php
+                    $providerFormRoute = $isEditingInvoice ? '?invoice=edit&id=' . (int) $invoiceDraft['id'] : '?invoice=create';
+                    if ($invoicePaymentPrefill) {
+                        $providerFormRoute .= '&payment_id=' . (int) $invoicePaymentPrefill['id'];
+                    }
+                    $providerFormAction = $withMovementReturn($providerFormRoute);
+                    $providerInDialog = true;
+                    require __DIR__ . '/provider-upload-form.php';
+                    ?>
+                </div>
+            </dialog>
                 <div class="glass-modal-backdrop invoice-concept-modal" id="invoiceConceptModal" hidden>
                     <section class="glass-modal invoice-concept-dialog" role="dialog" aria-modal="true" aria-labelledby="invoiceConceptTitle" aria-describedby="invoiceConceptHelp">
                         <header class="invoice-concept-modal-header">

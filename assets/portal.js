@@ -437,7 +437,7 @@
     const invoiceLines = document.getElementById('invoiceLines');
     const invoiceForm = document.getElementById('invoiceForm');
     const invoiceDraft = invoiceForm?.dataset.invoiceDraft ? JSON.parse(invoiceForm.dataset.invoiceDraft) : null;
-    const registeredProviderReceiver = invoiceForm?.dataset.providerReceiver || '';
+    let registeredProviderReceiver = invoiceForm?.dataset.providerReceiver || '';
     let preferredProviderReceiver = registeredProviderReceiver;
     const providerDialog = document.getElementById('invoiceProviderDialog');
     const providerDraftKey = 's14-provider-return-invoice';
@@ -484,7 +484,8 @@
                     uploadStatus.textContent = result.message;
                     return;
                 }
-                preferredProviderReceiver = String(result.receiver_id);
+                registeredProviderReceiver = String(result.receiver_id);
+                preferredProviderReceiver = registeredProviderReceiver;
                 const issuerId = String(result.company_id || '');
                 if (!invoiceCompany.value && issuerId && Array.from(invoiceCompany.options).some((option) => option.value === issuerId)) {
                     invoiceCompany.value = issuerId;

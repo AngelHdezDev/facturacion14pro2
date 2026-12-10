@@ -6,7 +6,7 @@ $providerOperation = $_GET['provider_document'] ?? '';
 $providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
 $providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'public-download'], true);
 $providerInvoiceJson = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json'
-    && ($_GET['invoice'] ?? '') === 'create' && ($_POST['action'] ?? '') === 'provider_upload';
+    && in_array($_GET['invoice'] ?? '', ['create', 'edit'], true) && ($_POST['action'] ?? '') === 'provider_upload';
 $jsonRequest = $providerUploadApi || $providerInvoiceJson || $providerAutomationApi || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status'])
     || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
@@ -618,13 +618,17 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         verify_csrf();
         $postAction = (string) ($_POST['action'] ?? '');
-        if (($invoiceView === 'edit') !== ($postAction === 'invoice_update')) {
+        $providerFromInvoice = in_array($invoiceView, ['create', 'edit'], true) && $postAction === 'provider_upload';
+        if (!$providerFromInvoice && (($invoiceView === 'edit') !== ($postAction === 'invoice_update'))) {
             throw new RuntimeException('Acción de edición no permitida.');
         }
-        $providerFromInvoice = $invoiceView === 'create' && $postAction === 'provider_upload';
         if ($invoiceView === 'provider-upload' || $providerFromInvoice) {
             if ($postAction !== 'provider_upload' || !$canIssueFiscalDocuments) {
                 throw new RuntimeException('Acción de proveedor no permitida.');
+            }
+            if ($invoiceView === 'edit') {
+                $draft = invoice_repository()->pendingDraft((int) $id);
+                $clientPortal->assertCompanyInContext((int) $draft['company_id']);
             }
             $published = publish_provider_document($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
             $registered = $published['receiver_id'] !== null;
@@ -639,7 +643,7 @@ try {
             $successTitle = $published['receiver_updated'] ? 'Datos del proveedor actualizados' : 'Proveedor registrado correctamente';
             if ($providerInvoiceJson) {
                 $receiverId = $published['receiver_id'];
-                $issuerId = $receiverId !== null && (int) ($_POST['provider_company_id'] ?? 0) === 0
+                $issuerId = $invoiceView === 'create' && $receiverId !== null && (int) ($_POST['provider_company_id'] ?? 0) === 0
                     ? invoice_repository()->compatibleIssuerForReceiver($clientPortal->walletId, $receiverId) : 0;
                 header('Content-Type: application/json; charset=UTF-8');
                 header('Cache-Control: no-store');
@@ -654,7 +658,7 @@ try {
             $_SESSION['flash']['provider_receiver_id'] = $published['receiver_id'];
             $_SESSION['flash']['provider_success_title'] = $successTitle;
             $_SESSION['flash']['provider_validado'] = $published['validado'];
-            $returnQuery = ['invoice' => 'create'];
+            $returnQuery = $invoiceView === 'edit' ? ['invoice' => 'edit', 'id' => (int) $id] : ['invoice' => 'create'];
             if ($providerFromInvoice && isset($_GET['payment_id'])) {
                 $returnQuery['payment_id'] = (int) $_GET['payment_id'];
             }
@@ -880,7 +884,7 @@ try {
         exit;
     }
     $providerError = $invoiceView === 'provider-upload'
-        || ($invoiceView === 'create' && ($_POST['action'] ?? '') === 'provider_upload');
+        || (in_array($invoiceView, ['create', 'edit'], true) && ($_POST['action'] ?? '') === 'provider_upload');
     flash('error', $exception->getMessage(), $providerError ? 'provider-upload' : null);
     if ($providerError && $invoiceView === 'create') {
         $_SESSION['flash']['provider_company_id'] = (int) ($_POST['provider_company_id'] ?? 0);
