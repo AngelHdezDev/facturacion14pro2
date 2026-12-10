@@ -39,6 +39,7 @@
 
     const enhance = (select) => {
         if (instances.has(select) || select.multiple || select.size > 1 || select.dataset.nativeSelect !== undefined) return;
+        if (select.closest('.swal2-popup')) return;
 
         const fieldLabel = select.getAttribute('aria-label')
             || select.labels?.[0]?.querySelector(':scope > span')?.textContent.trim()
