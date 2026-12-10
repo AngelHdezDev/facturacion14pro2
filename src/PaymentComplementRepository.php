@@ -19,6 +19,18 @@ final class PaymentComplementRepository
     private const PENDING_PPD = "f.metodo_pago = 2
         AND TRIM(COALESCE(f.uuid, '')) <> ''
         AND COALESCE(f.desactivado, 0) = 0 AND " . InvoiceRepository::NOT_CANCELLED;
+    private const PAYMENT_AVAILABLE = "ROUND(ABS(p.monto) - COALESCE((
+        SELECT SUM(fc.total_factura) FROM facturas_complementos fc
+        WHERE fc.id_pago = p.id AND COALESCE(fc.status, '') <> 'Cancelado'
+    ), 0), 2)";
+    private const AVAILABLE_PAYMENT_SOURCE = " FROM pagos p
+        LEFT JOIN captura ca ON ca.id = p.id_captura
+        INNER JOIN empresas e ON e.id = CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)
+        WHERE p.nombre = :client AND p.status = 'asignado' AND p.tipo_movimiento = 'Deposito'
+          AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <= 0
+          AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
+              AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)
+          AND " . self::PAYMENT_AVAILABLE . ' > 0';
     private const TREATMENT_LABELS = [
         'T' => 'Típico · IVA 16%',
         'T0' => 'Tasa 0%',
@@ -64,6 +76,12 @@ final class PaymentComplementRepository
         $query = $this->pdo->prepare('SELECT COUNT(*)' . self::LIST_FROM . $where);
         $query->execute($params);
         return (int) $query->fetchColumn();
+    }
+
+    public function hasHistory(): bool
+    {
+        $scope = $this->portal?->scope('fc.nombre', 'fc.razon') ?? '';
+        return $this->pdo->query('SELECT 1 FROM facturas_complementos fc WHERE 1 = 1' . $scope . ' LIMIT 1')->fetchColumn() !== false;
     }
 
     public function paginate(
@@ -185,6 +203,20 @@ final class PaymentComplementRepository
         return array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
     }
 
+    public function hasAvailableDepositForPendingInvoices(int $clientId): bool
+    {
+        $companyIds = $this->portal === null ? $this->pdo->query('SELECT id FROM empresas')->fetchAll(PDO::FETCH_COLUMN)
+            : array_column($this->portal->companiesInContext(), 'id');
+        $pendingCompanyIds = $this->companyIdsWithAvailableInvoices($clientId, $companyIds);
+        if ($pendingCompanyIds === []) {
+            return false;
+        }
+        $query = $this->pdo->prepare('SELECT 1' . self::AVAILABLE_PAYMENT_SOURCE
+            . ' AND e.id IN (' . implode(', ', $pendingCompanyIds) . ') LIMIT 1');
+        $query->execute(['client' => (string) $clientId]);
+        return $query->fetchColumn() !== false;
+    }
+
     public function receivers(int $clientId, int $companyId = 0, ?float $movementAmount = null): array
     {
         $this->portal?->assertWallet($clientId);
@@ -273,27 +305,10 @@ final class PaymentComplementRepository
     {
         $this->portal?->assertWallet($clientId);
         $this->portal?->assertCompanyInContext($companyId);
-        $company = 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)';
         $query = $this->pdo->prepare("SELECT p.id, e.razon AS empresa,
                 DATE(COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_asignacion, p.fecha_captura)) AS payment_date,
-                ROUND(ABS(p.monto) - COALESCE(applied.total, 0), 2) AS available
-            FROM pagos p
-            LEFT JOIN captura ca ON ca.id = p.id_captura
-            INNER JOIN empresas e ON e.id = {$company}
-            LEFT JOIN (
-                SELECT id_pago, SUM(total_factura) AS total
-                FROM facturas_complementos
-                WHERE id_pago > 0 AND COALESCE(status, '') <> 'Cancelado'
-                GROUP BY id_pago
-            ) applied ON applied.id_pago = p.id
-            WHERE p.nombre = :client AND p.status = 'asignado'
-              AND TRIM(p.tipo_movimiento) NOT IN ('Abono por comisión', 'Retiro')
-              AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <= 0
-              AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
-                  AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)
-              AND ROUND(ABS(p.monto) - COALESCE(applied.total, 0), 2) > 0
-              AND {$company} = :company
-            ORDER BY p.id DESC");
+                " . self::PAYMENT_AVAILABLE . ' AS available' . self::AVAILABLE_PAYMENT_SOURCE
+            . ' AND e.id = :company ORDER BY p.id DESC');
         $query->execute(['client' => (string) $clientId, 'company' => $companyId]);
         return $query->fetchAll();
     }
