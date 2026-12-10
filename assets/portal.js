@@ -104,22 +104,38 @@
         });
     });
 
-    const dismissToast = (toast) => {
-        if (!(toast instanceof HTMLElement) || toast.classList.contains('is-leaving')) return;
-        toast.classList.add('is-leaving');
-        window.setTimeout(() => toast.remove(), 240);
+    const toastStack = document.querySelector('.toast-stack');
+    const portalHeader = document.querySelector('.portal-header');
+    if (toastStack && portalHeader) {
+        const updateToastPosition = () => toastStack.style.setProperty('--toast-header-height', `${portalHeader.offsetHeight}px`);
+        updateToastPosition();
+        if ('ResizeObserver' in window) new ResizeObserver(updateToastPosition).observe(portalHeader);
+    }
+
+    const bindToast = (toast) => {
+        let timer;
+        const stopTimer = () => window.clearTimeout(timer);
+        const dismiss = () => {
+            stopTimer();
+            if (toast.classList.contains('is-leaving')) return;
+            toast.classList.add('is-leaving');
+            window.setTimeout(() => toast.remove(), 240);
+        };
+        toast.querySelector('.toast-close')?.addEventListener('click', dismiss);
+        if (!toast.classList.contains('success')) return;
+        const startTimer = () => {
+            stopTimer();
+            if (!toast.matches(':hover, :focus-within')) timer = window.setTimeout(dismiss, 6500);
+        };
+        toast.addEventListener('pointerenter', stopTimer);
+        toast.addEventListener('focusin', stopTimer);
+        toast.addEventListener('pointerleave', startTimer);
+        toast.addEventListener('focusout', () => window.requestAnimationFrame(startTimer));
+        startTimer();
     };
-    document.querySelectorAll('.toast-close').forEach((button) => {
-        button.addEventListener('click', () => dismissToast(button.closest('.glass-toast')));
-    });
+    toastStack?.querySelectorAll('.glass-toast').forEach(bindToast);
     document.querySelector('[data-provider-notice-close]')?.addEventListener('click', (event) => {
         event.currentTarget.closest('.provider-upload-notice')?.remove();
-    });
-
-    document.querySelectorAll('[data-auto-dismiss]').forEach((toast) => {
-        window.setTimeout(() => {
-            dismissToast(toast);
-        }, 5200);
     });
 
     const recordContextMenu = document.getElementById('recordContextMenu');
@@ -1998,21 +2014,15 @@
     });
 
     const showToast = (text, type = 'error') => {
-        let stack = document.querySelector('.toast-stack');
-        if (!stack) {
-            stack = document.createElement('div');
-            stack.className = 'toast-stack';
-            stack.setAttribute('aria-live', 'polite');
-            document.body.appendChild(stack);
-        }
         const toast = document.createElement('div');
         toast.className = `glass-toast ${type}`;
         const icon = document.createElement('span');
         icon.className = 'toast-icon';
-        icon.textContent = '!';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = type === 'success' ? '✓' : '!';
         const copy = document.createElement('div');
         const heading = document.createElement('strong');
-        heading.textContent = type === 'success' ? 'Operación completada' : 'No se pudo completar la operación';
+        heading.textContent = {success: 'Operación completada', warning: 'Aviso'}[type] || 'No se pudo completar';
         const paragraph = document.createElement('p');
         paragraph.textContent = text;
         copy.append(heading, paragraph);
@@ -2021,15 +2031,9 @@
         close.className = 'toast-close';
         close.setAttribute('aria-label', 'Cerrar notificación');
         close.textContent = '×';
-        const dismiss = () => {
-            if (toast.classList.contains('is-leaving')) return;
-            toast.classList.add('is-leaving');
-            window.setTimeout(() => toast.remove(), 240);
-        };
-        close.addEventListener('click', dismiss);
         toast.append(icon, copy, close);
-        stack.appendChild(toast);
-        window.setTimeout(dismiss, 6500);
+        toastStack.append(toast);
+        bindToast(toast);
     };
 
     const openModal = () => {

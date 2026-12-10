@@ -1090,14 +1090,6 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             </div>
             <button type="button" class="provider-notice-close" data-provider-notice-close aria-label="Cerrar aviso">×</button>
         </div>
-    <?php elseif ($flash): ?>
-        <div class="toast-stack" aria-live="polite">
-            <div class="glass-toast <?= e($flash['type']) ?>" data-auto-dismiss>
-                <span class="toast-icon"><?= $flash['type'] === 'success' ? '✓' : '!' ?></span>
-                <div><strong><?= $flash['type'] === 'success' ? 'Operación completada' : 'No se pudo completar' ?></strong><p><?= e($flash['message']) ?></p></div>
-                <button type="button" class="toast-close" aria-label="Cerrar notificación">×</button>
-            </div>
-        </div>
     <?php endif; ?>
 
     <?php if ($companyModule): ?>
@@ -1191,6 +1183,22 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             </div>
         </form>
     </section>
+</div>
+<div class="toast-stack" aria-live="polite" aria-relevant="additions">
+<?php if ($flash && ($flash['context'] ?? null) !== 'provider-upload'): ?>
+    <?php
+    [$toastTitle, $toastIcon] = match ($flash['type']) {
+        'success' => ['Operación completada', '✓'],
+        'warning' => ['Aviso', '!'],
+        default => ['No se pudo completar', '!'],
+    };
+    ?>
+    <div class="glass-toast <?= e($flash['type']) ?>">
+        <span class="toast-icon" aria-hidden="true"><?= $toastIcon ?></span>
+        <div><strong><?= e($toastTitle) ?></strong><p><?= e($flash['message']) ?></p></div>
+        <button type="button" class="toast-close" aria-label="Cerrar notificación">×</button>
+    </div>
+<?php endif; ?>
 </div>
 <script src="assets/date-display.js"></script>
 <script src="assets/ui-motion.js"></script>

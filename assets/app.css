@@ -4770,27 +4770,50 @@ tbody tr:hover {
 }
 
 .toast-stack {
+    --toast-top: calc(var(--toast-header-height, 72px) + 12px);
     position: fixed;
-    top: 24px;
-    right: 24px;
-    z-index: 1200;
-    width: min(390px, calc(100vw - 32px));
+    inset-block-start: var(--toast-top);
+    inset-inline-end: max(16px, env(safe-area-inset-right, 0px));
+    z-index: 3100;
+    display: grid;
+    gap: 10px;
+    width: min(420px, calc(100% - 32px));
+    max-height: calc(100dvh - var(--toast-top) - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 3px;
+    filter: drop-shadow(0 8px 15px rgb(45 28 19 / 19%));
+}
+
+.toast-stack:not(:has(.glass-toast)) {
+    display: none;
 }
 
 .glass-toast {
+    --toast-accent: var(--color-warning);
+    --toast-icon-bg: var(--color-warning-bg);
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: start;
     gap: 12px;
-    padding: 15px;
-    border: 1px solid var(--glass-border);
-    border-radius: var(--radius-panel);
-    background: var(--glass-background);
-    box-shadow: var(--glass-shadow);
-    backdrop-filter: blur(var(--glass-blur)) saturate(145%);
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+    padding: 14px 12px 14px 14px;
+    border: 1px solid var(--color-border-control);
+    border-inline-start: 4px solid var(--toast-accent);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    color: var(--color-text);
     animation: toast-enter 240ms ease-out;
     transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.glass-toast.success {
+    --toast-accent: var(--color-success);
+    --toast-icon-bg: var(--color-success-bg);
+}
+
+.glass-toast.error {
+    --toast-accent: var(--color-danger-dark);
+    --toast-icon-bg: var(--color-danger-bg);
 }
 
 .glass-toast.is-leaving {
@@ -4810,34 +4833,49 @@ tbody tr:hover {
     font-weight: 850;
 }
 
-.glass-toast.success .toast-icon {
-    background: var(--color-success-bg);
-    color: var(--color-success);
-}
-
-.glass-toast.error .toast-icon {
-    background: var(--color-danger-bg);
-    color: var(--color-danger-dark);
+.glass-toast .toast-icon {
+    background: var(--toast-icon-bg);
+    color: var(--toast-accent);
 }
 
 .glass-toast strong {
     display: block;
-    margin-bottom: 2px;
+    margin-bottom: 4px;
+    line-height: 1.35;
 }
 
 .glass-toast p {
     margin: 0;
-    color: var(--color-muted);
-    font-size: 13px;
+    color: var(--color-text-secondary);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
 }
 
 .toast-close {
-    padding: 0 3px;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
     border: 0;
+    border-radius: var(--radius-control);
     background: transparent;
-    color: var(--color-muted);
+    color: var(--color-text-secondary);
     font-size: 21px;
+    line-height: 1;
     cursor: pointer;
+}
+
+.toast-close:hover,
+.toast-close:focus-visible {
+    background: var(--color-surface-hover);
+    color: var(--color-text);
+}
+
+.toast-close:focus-visible {
+    outline: 2px solid var(--toast-accent);
+    outline-offset: -2px;
 }
 
 .glass-modal-backdrop {
@@ -7475,11 +7513,6 @@ body.has-invoice-email-modal {
 
     .inline-operation {
         grid-template-columns: 1fr;
-    }
-
-    .toast-stack {
-        top: 16px;
-        right: 16px;
     }
 
     .search > input {
