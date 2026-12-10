@@ -974,19 +974,20 @@ textarea:focus {
 .invoice-line-title,
 .invoice-line-description {
     display: block;
+    overflow-wrap: anywhere;
 }
 
 .invoice-line-title {
     color: var(--color-text);
-    font-size: 12px;
+    font-size: 15px;
+    line-height: 1.4;
 }
 
 .invoice-line-description {
     margin-top: 4px;
     color: var(--color-text-secondary);
-    font-size: 11px;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.55;
 }
 
 .invoice-line-actions {

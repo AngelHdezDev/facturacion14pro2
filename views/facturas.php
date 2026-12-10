@@ -182,9 +182,7 @@
             <?php
             $invoiceSearch = $documentListSearch;
             [$invoiceFrom, $invoiceTo] = filter_date_range($_GET['from'] ?? '', $_GET['to'] ?? '');
-            $invoicePendingCount = invoice_repository()->countPendingStamp($invoiceSearch, $invoiceFrom, $invoiceTo, $invoiceAutomaticOnly, $invoicePaymentMethod);
-            $invoiceTotal = $invoicePendingOnly ? $invoicePendingCount
-                : invoice_repository()->countForList($invoiceSearch, $invoiceFrom, $invoiceTo, false, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
+            $invoiceTotal = invoice_repository()->countForList($invoiceSearch, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
             $invoiceLastPage = max(1, (int) ceil($invoiceTotal / $documentPerPage));
             $invoicePage = min($invoiceLastPage, $documentRequestedPage);
             $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, $documentPerPage, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
@@ -193,7 +191,7 @@
                 'payment_method' => $invoicePaymentMethod === '' ? null : $invoicePaymentMethod,
                 'payment_status' => $invoicePaymentStatus === '' ? null : $invoicePaymentStatus,
                 'per_page' => $documentPerPage];
-            $invoiceToggleFilters = array_replace($invoiceFilters, ['pending' => $invoicePendingOnly ? null : '1', 'payment_status' => null]);
+            $invoiceClearPending = array_replace($invoiceFilters, ['pending' => null]);
             $invoiceClearPaymentStatus = array_replace($invoiceFilters, ['payment_status' => null]);
             $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null, 'payment_status' => null]);
             $canExportInvoices = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '' || $invoicePaymentStatus !== '';
@@ -206,7 +204,7 @@
                         <h2><?= $invoicePendingOnly ? 'Facturas pendientes de timbrado' : 'Facturas' ?></h2>
                         <p class="panel-copy"<?= $invoicePendingOnly ? '' : ' data-invoice-page-count' ?>>
                             <?= $invoicePendingOnly
-                                ? number_format($invoicePendingCount) . ' pendientes de timbrado'
+                                ? number_format($invoiceTotal) . ' pendientes de timbrado'
                                 : number_format(count($invoiceResult['rows'])) . ' resultados en esta página' ?>
                         </p>
                     </div>
@@ -236,7 +234,7 @@
                             </fieldset>
                         <?php endif; ?>
                         <button class="button" type="submit">Buscar</button>
-                        <a class="button" href="?<?= e(http_build_query($invoiceToggleFilters)) ?>"><?= $invoicePendingOnly ? 'Quitar filtro de pendientes' : 'Ver prefacturas (' . number_format($invoicePendingCount) . ')' ?></a>
+                        <?php if ($invoicePendingOnly): ?><a class="button" href="?<?= e(http_build_query($invoiceClearPending)) ?>">Quitar filtro de pendientes</a><?php endif; ?>
                         <?php if ($invoicePaymentStatus !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearPaymentStatus)) ?>">Quitar filtro de saldo</a><?php endif; ?>
                         <button class="button" type="submit" name="export" value="xlsx" data-document-export<?= $canExportInvoices ? '' : ' disabled' ?>>Exportar a Excel</button>
                         <?php if ($invoiceHasSearchFilters): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>

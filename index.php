@@ -884,6 +884,13 @@ $pageTitle = match (true) {
     $complementModule => 'Complementos de pago',
     default => $movement['label'] ?? $movements['asignados']['label'],
 };
+$prefacturaCount = null;
+if ($invoiceView === 'create' && $hasWallet) {
+    $invoiceListRepository = $movementCompanyId === null ? invoice_repository() : new App\InvoiceRepository(
+        db(), App\ClientPortalAccess::load(db(), current_operator_id(), (int) ($_SESSION['portal_company_id'] ?? 0))
+    );
+    $prefacturaCount = $invoiceListRepository->countPendingStamp('', '', '');
+}
 $captureMovementId = $movementKey === 'asignados' ? filter_var($_GET['capture_movement'] ?? null, FILTER_VALIDATE_INT) : false;
 $captureReturnQuery = $captureMovementId > 0 ? array_intersect_key($_GET, array_flip([
     'movement', 'client', 'q', 'doc_filter', 'movement_type', 'company_exclude', 'from', 'to', 'date_type', 'per_page', 'page',
@@ -934,6 +941,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
             <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
                 <?php $showInvoiceFromMovement = $invoiceView === 'list' && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
+                <?php if ($prefacturaCount !== null): ?><a class="button" href="?invoice=list&amp;pending=1">Ver prefacturas (<?= number_format($prefacturaCount) ?>)</a><?php endif; ?>
                 <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Documento desde movimiento</a><?php endif; ?>
                 <?php if ($hasWallet && $complementView !== 'list'): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
                 <?php if ($movementReturnUrl === null && !$showInvoiceFromMovement && $hasWallet && $movementKey !== 'asignados'): ?>
