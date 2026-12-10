@@ -280,9 +280,9 @@
                         <?php endif; ?></td>
                     <?php endif; ?>
                     <td class="invoice-id-cell"><strong>#<?= e($row['id']) ?></strong><small><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></small></td>
-                    <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
+                    <td><span class="movement-cell-main invoice-company-name"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
                     <td>
-                        <span class="movement-cell-main invoice-receiver-name"><?= e(trim((string) $row['receptor']) ?: 'Sin razón social') ?></span>
+                        <span class="movement-cell-main invoice-company-name"><?= e(trim((string) $row['receptor']) ?: 'Sin razón social') ?></span>
                         <?php if (trim((string) $row['rfc']) !== ''): ?><span class="movement-cell-secondary"><?= e(trim((string) $row['rfc'])) ?></span><?php endif; ?>
                     </td>
                     <td>

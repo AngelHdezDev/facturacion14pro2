@@ -1329,7 +1329,7 @@ textarea:focus {
     overflow-wrap: anywhere;
 }
 
-.invoice-table .invoice-receiver-name {
+.invoice-table .invoice-company-name {
     white-space: normal;
     overflow-wrap: anywhere;
 }
@@ -1350,8 +1350,7 @@ textarea:focus {
     line-height: 1.4;
 }
 
-.invoice-table .invoice-payment-code-pue,
-.invoice-table .invoice-status-settled {
+.invoice-table .invoice-payment-code-pue {
     color: #9890AD;
     background: #F1EDF8;
 }
@@ -1364,6 +1363,12 @@ textarea:focus {
 .invoice-table .invoice-status {
     display: inline-block;
     padding: 3px 8px;
+}
+
+.invoice-table .invoice-status-settled {
+    color: var(--s14-primary-deep);
+    background: var(--color-surface);
+    box-shadow: inset 0 0 0 1px var(--color-primary-border);
 }
 
 .invoice-table .invoice-status-unsettled {
