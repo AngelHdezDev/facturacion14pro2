@@ -1347,14 +1347,33 @@ textarea:focus {
     line-height: 1.4;
 }
 
-.invoice-table .invoice-payment-code-pue {
-    color: var(--color-success);
-    background: var(--color-success-bg);
+.invoice-table .invoice-payment-code-pue,
+.invoice-table .invoice-status-settled {
+    color: #9890AD;
+    background: #F1EDF8;
 }
 
 .invoice-table .invoice-payment-code-ppd {
     color: var(--color-warning);
     background: var(--color-warning-bg);
+}
+
+.invoice-table .invoice-status {
+    display: inline-block;
+    padding: 3px 8px;
+}
+
+.invoice-table .invoice-status-unsettled {
+    color: var(--color-warning);
+    background: var(--color-warning-bg);
+}
+
+.movement-table.invoice-table tr.invoice-overdue-pue > td {
+    background: var(--color-primary-soft);
+}
+
+.movement-table.invoice-table tr.invoice-overdue-pue > td:first-child {
+    box-shadow: inset 4px 0 0 var(--color-primary);
 }
 
 .movement-table.invoice-table .invoice-id-cell {

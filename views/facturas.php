@@ -186,6 +186,7 @@
             $invoiceLastPage = max(1, (int) ceil($invoiceTotal / $documentPerPage));
             $invoicePage = min($invoiceLastPage, $documentRequestedPage);
             $invoiceResult = invoice_repository()->page($invoiceSearch, $invoicePage, $documentPerPage, $invoiceFrom, $invoiceTo, $invoicePendingOnly, $invoiceAutomaticOnly, $invoicePaymentMethod, $invoicePaymentStatus);
+            $invoiceMonthStart = date('Y-m-01');
             $invoiceFilters = ['invoice' => 'list', 'q' => $invoiceSearch, 'from' => $invoiceFrom, 'to' => $invoiceTo,
                 'pending' => $invoicePendingOnly ? '1' : null, 'automatic' => $invoiceAutomaticOnly ? '1' : null,
                 'payment_method' => $invoicePaymentMethod === '' ? null : $invoicePaymentMethod,
@@ -251,18 +252,27 @@
                 <div class="table-wrap"><table class="movement-table invoice-table" data-invoice-status-token="<?= e(csrf_token()) ?>"><thead><tr>
                     <?php if ($invoicePendingOnly): ?><th><input type="checkbox" id="prefacturaSelectAll" aria-label="Seleccionar todas las prefacturas de esta página" disabled></th><?php endif; ?>
                     <th class="invoice-id-cell">ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th>
-                    <?php if (!$invoicePendingOnly): ?><th>Saldo pendiente</th><?php endif; ?>
+                    <?php if (!$invoicePendingOnly): ?><th>Status</th><?php endif; ?>
                     <th>Total</th><th>Fecha</th>
                     <th<?= $invoicePendingOnly ? '' : ' class="invoice-issued-actions-heading"' ?>>Acciones</th>
                 </tr></thead><tbody><?php foreach ($invoiceResult['rows'] as $row): ?>
                 <?php
                 $invoiceStamped = trim((string) ($row['uuid'] ?? '')) !== '';
                 $invoiceIsPending = App\InvoiceRepository::isPendingDocument($row);
+                $paymentMethodCode = strtoupper(trim((string) $row['method_code']));
+                $isSettled = (int) $row['is_settled'] === 1;
+                $invoiceDate = substr(trim((string) $row['fecha']), 0, 10);
+                $highlightUnpaidPue = false;
+                if (!$invoicePendingOnly && $invoiceStamped && $paymentMethodCode === 'PUE' && !$isSettled
+                    && (float) $row['saldo_pendiente'] > 0 && $invoiceDate < $invoiceMonthStart) {
+                    $parsedInvoiceDate = DateTimeImmutable::createFromFormat('!Y-m-d', $invoiceDate);
+                    $highlightUnpaidPue = $parsedInvoiceDate !== false && $parsedInvoiceDate->format('Y-m-d') === $invoiceDate;
+                }
                 $invoiceFolio = trim((string) ($row['serie'] . $row['folio'])) ?: ('#' . $row['id']);
                 $canDeactivate = $invoiceIsPending && empty($row['has_signed_xml']);
                 $invoiceActionUrl = $invoicePendingOnly ? '?invoice=list&pending=1' : '?invoice=list';
                 ?>
-                <tr data-invoice-row<?= $invoicePendingOnly && $invoiceIsPending ? ' data-record-row' : '' ?>
+                <tr<?= $highlightUnpaidPue ? ' class="invoice-overdue-pue"' : '' ?> data-invoice-row<?= $invoicePendingOnly && $invoiceIsPending ? ' data-record-row' : '' ?>
                     <?php if ($invoiceStamped): ?> data-invoice-sat-id="<?= e($row['id']) ?>"<?php endif; ?>>
                     <?php if ($invoicePendingOnly): ?>
                         <td><?php if ($canDeactivate): ?>
@@ -278,7 +288,6 @@
                     <td>
                         <?php
                         $paymentMethodLabel = trim((string) $row['metodo_pago']);
-                        $paymentMethodCode = strtoupper(trim((string) $row['method_code']));
                         $paymentMethodNames = ['PUE' => 'Pago en una sola exhibición', 'PPD' => 'Pago en parcialidades o diferido'];
                         $hasPaymentMethodCode = isset($paymentMethodNames[$paymentMethodCode]);
                         if ($hasPaymentMethodCode) {
@@ -296,7 +305,10 @@
                     </td>
                     <?php if (!$invoicePendingOnly): ?>
                         <td>
-                            <span class="movement-cell-main"><?= (int) $row['is_settled'] === 1 ? 'Liquidada' : e(report_value($row['saldo_pendiente'], 'money')) ?></span>
+                            <span class="operation-badge invoice-status <?= $isSettled ? 'invoice-status-settled' : 'invoice-status-unsettled' ?>"><?= $isSettled ? 'Liquidada' : 'No liquidada' ?></span>
+                            <?php if (!$isSettled): ?>
+                                <span class="movement-cell-secondary"><?= e(report_value($row['saldo_pendiente'], 'money')) ?></span>
+                            <?php endif; ?>
                             <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>
                             <?php if ($invoicePaymentCount > 0): ?>
                                 <span class="movement-cell-secondary"><?= $invoicePaymentCount ?> <?= $invoicePaymentCount === 1 ? 'pago' : 'pagos' ?></span>
