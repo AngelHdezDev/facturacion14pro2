@@ -788,12 +788,34 @@ try {
                 flash('success', $stampOnSave ? 'Factura #' . $invoiceId . ' guardada. ' . $message : $message);
                 redirect($withMovementReturn($stampOnSave || $invoicePendingOnly ? '?invoice=list&q=' . $invoiceId : '?invoice=list'));
             } elseif ($postAction === 'invoice_mark_paid' && $invoiceView === 'list') {
-                if (($_POST['confirm_liquidation'] ?? '') !== 'yes') {
-                    throw new RuntimeException('Confirma la liquidación antes de continuar.');
-                }
+                $liquidationWantsJson = ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json';
                 $invoiceId = (int) ($_POST['id'] ?? 0);
-                invoice_repository()->markPueAsPaid($invoiceId);
-                flash('success', 'La factura #' . $invoiceId . ' quedó marcada como liquidada.');
+                try {
+                    if (($_POST['confirm_liquidation'] ?? '') !== 'yes') {
+                        throw new RuntimeException('Confirma la liquidación antes de continuar.');
+                    }
+                    invoice_repository()->markPueAsPaid($invoiceId);
+                } catch (RuntimeException $exception) {
+                    if (!$liquidationWantsJson) {
+                        throw $exception;
+                    }
+                    $databaseError = $exception instanceof PDOException;
+                    if ($databaseError) {
+                        error_log('Liquidación de factura #' . $invoiceId . ': ' . $exception->getMessage());
+                    }
+                    http_response_code($databaseError ? 500 : 422);
+                    header('Content-Type: application/json; charset=UTF-8');
+                    echo json_encode(['ok' => false, 'message' => $databaseError ? 'No se pudo guardar la liquidación.' : $exception->getMessage()], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                $liquidationMessage = 'La factura #' . $invoiceId . ' quedó marcada como liquidada.';
+                if ($liquidationWantsJson) {
+                    header('Content-Type: application/json; charset=UTF-8');
+                    header('Cache-Control: no-store');
+                    echo json_encode(['ok' => true, 'pagada_marca' => 1, 'message' => $liquidationMessage], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                flash('success', $liquidationMessage);
                 redirect('?invoice=list&q=' . $invoiceId);
             } elseif ($postAction === 'invoice_resend') {
                 $invoiceId = (int) ($_POST['id'] ?? 0);

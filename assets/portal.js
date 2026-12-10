@@ -2080,12 +2080,44 @@
         });
     };
 
+    const submitInvoiceLiquidation = async (form) => {
+        const button = form.querySelector('button[type="submit"]');
+        const confirmation = form.elements.namedItem('confirm_liquidation');
+        button.disabled = true;
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST', headers: {'Accept': 'application/json'}, body: new FormData(form),
+            });
+            const result = await response.json().catch(() => null);
+            if (!response.ok || !result?.ok || result.pagada_marca !== 1) {
+                throw new Error(result?.message || 'No se pudo confirmar la liquidación.');
+            }
+            if (new URLSearchParams(window.location.search).get('payment_status') === 'no_payments') {
+                window.location.reload();
+                return;
+            }
+            const row = form.closest('[data-invoice-row]');
+            const status = row.querySelector('.invoice-status');
+            row.classList.remove('invoice-overdue-pue');
+            status.classList.replace('invoice-status-unsettled', 'invoice-status-settled');
+            status.textContent = 'Liquidada';
+            form.remove();
+            showToast(result.message, 'success');
+        } catch (error) {
+            confirmation.value = '';
+            button.disabled = false;
+            showToast(error.message || 'No se pudo confirmar la liquidación.');
+        }
+    };
+
     document.querySelectorAll('form[data-confirm]').forEach((form) => {
         form.addEventListener('submit', (event) => {
             if (form.dataset.confirmed === 'true') {
                 delete form.dataset.confirmed;
                 if (form.hasAttribute('data-confirm-sweetalert')) {
                     form.elements.namedItem('confirm_liquidation').value = 'yes';
+                    event.preventDefault();
+                    void submitInvoiceLiquidation(form);
                 }
                 return;
             }
