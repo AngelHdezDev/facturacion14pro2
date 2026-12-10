@@ -4,17 +4,21 @@ declare(strict_types=1);
 
 namespace App;
 
+use DateTimeImmutable;
 use PDO;
 use RuntimeException;
 use Throwable;
 
 final class ProviderReceiverRegistration
 {
+    private const RFC_SEPARATORS = '[\s\p{Z}\p{Pd}\x{FEFF}]+';
+
     public function __construct(private readonly PDO $pdo)
     {
     }
 
-    public function save(array $result, int $intakeId, int $walletId, int $operatorId): ?int
+    /** @return array{receiver_id: int, updated: bool}|null */
+    public function save(array $result, int $intakeId, int $walletId, int $operatorId): ?array
     {
         // Una respuesta que solo confirma la recepción aún no contiene una clave corta.
         if (array_intersect(['clave_corta', 'razon_social', 'rfc'], array_keys($result)) === []) {
@@ -23,8 +27,8 @@ final class ProviderReceiverRegistration
         $code = self::text($result, 'clave_corta', 24);
         $name = self::text($result, 'razon_social', 200);
         $rfc = self::normalizeRfc(self::text($result, 'rfc', 100) ?? '');
-        if ($code === null || $name === null || !preg_match('/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/uD', $rfc)) {
-            throw new RuntimeException('La respuesta de n8n debe incluir clave corta, razón social y RFC válidos.');
+        if (!preg_match('/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/uD', $rfc)) {
+            throw new RuntimeException('La respuesta de n8n debe incluir un RFC válido.');
         }
         $postalCode = self::text($result, 'cp', 5);
         if (is_int($result['cp'] ?? null) && $result['cp'] >= 1000 && $result['cp'] < 10000) {
@@ -33,6 +37,19 @@ final class ProviderReceiverRegistration
         if ($postalCode !== null && !preg_match('/^[0-9]{5}$/D', $postalCode)) {
             throw new RuntimeException('El código postal devuelto por n8n no tiene cinco dígitos.');
         }
+        $fields = [
+            'domicilio' => self::text($result, 'domicilio') ?? '',
+            'facturacion_automatica' => self::text($result, 'facturacion_automatica', 5) ?? 'No',
+            'cp' => $postalCode,
+            'regimen_fiscal' => self::unsignedInteger($result, 'regimen_fiscal'),
+            'correo_respuesta' => self::text($result, 'correo_respuesta', 256),
+            'documentos_vivos' => self::unsignedInteger($result, 'documentos_vivos'),
+        ];
+        $date = self::modificationDate($result);
+        $data = ['rfc' => $rfc] + array_filter(
+            ['clave_corta' => $code, 'razon_social' => $name, 'fecha_mod' => $date],
+            static fn (?string $value): bool => $value !== null
+        );
 
         $this->pdo->beginTransaction();
         try {
@@ -43,30 +60,37 @@ final class ProviderReceiverRegistration
             }
             $wallet->closeCursor();
 
-            $existing = $this->pdo->prepare('SELECT id, rfc FROM claves_cortas
-                WHERE id_cliente = :wallet AND clave_corta = :code ORDER BY id LIMIT 1');
-            $existing->execute(['wallet' => $walletId, 'code' => $code]);
-            $receiver = $existing->fetch(PDO::FETCH_ASSOC);
-            if ($receiver !== false && self::normalizeRfc($receiver['rfc']) !== $rfc) {
-                throw new RuntimeException('La clave corta devuelta ya está asociada a otro RFC en esta cartera.');
+            $existing = $this->pdo->prepare("SELECT id, rfc, clave_corta = :preferred_code AS matches_code
+                FROM claves_cortas WHERE id_cliente = :wallet
+                    AND (clave_corta = :code OR REGEXP_REPLACE(UPPER(rfc), :separators, '') = :rfc)
+                ORDER BY matches_code DESC, id");
+            $existing->execute(['wallet' => $walletId, 'preferred_code' => $code, 'code' => $code,
+                'separators' => self::RFC_SEPARATORS, 'rfc' => $rfc]);
+            $receiverId = null;
+            foreach ($existing->fetchAll(PDO::FETCH_ASSOC) as $candidate) {
+                if (self::normalizeRfc((string) $candidate['rfc']) === $rfc) {
+                    $receiverId ??= (int) $candidate['id'];
+                } elseif ($candidate['matches_code']) {
+                    throw new RuntimeException('La clave corta devuelta ya está asociada a otro RFC en esta cartera.');
+                }
             }
-            if ($receiver === false) {
-                $insert = $this->pdo->prepare('INSERT INTO claves_cortas
-                    (id_cliente, usuario_crea, clave_corta, razon_social, rfc, domicilio, facturacion_automatica,
-                     cp, regimen_fiscal, correo_respuesta, documentos_vivos)
-                    VALUES (:wallet, :operator, :code, :name, :rfc, :address, :automatic,
-                            :postal_code, :regime, :email, :live_documents)');
-                $insert->execute([
-                    'wallet' => $walletId, 'operator' => $operatorId, 'code' => $code, 'name' => $name, 'rfc' => $rfc,
-                    'address' => self::text($result, 'domicilio') ?? '',
-                    'automatic' => self::text($result, 'facturacion_automatica', 5) ?? 'No',
-                    'postal_code' => $postalCode, 'regime' => self::unsignedInteger($result, 'regimen_fiscal'),
-                    'email' => self::text($result, 'correo_respuesta', 256),
-                    'live_documents' => self::unsignedInteger($result, 'documentos_vivos'),
-                ]);
+            $updated = $receiverId !== null;
+            if (!$updated) {
+                if ($code === null || $name === null) {
+                    throw new RuntimeException('Para registrar un RFC nuevo, n8n debe devolver su clave corta y razón social.');
+                }
+                $values = $data + $fields + ['id_cliente' => $walletId, 'usuario_crea' => $operatorId];
+                $columns = array_keys($values);
+                $insert = $this->pdo->prepare('INSERT INTO claves_cortas (' . implode(', ', $columns)
+                    . ') VALUES (:' . implode(', :', $columns) . ')');
+                $insert->execute($values);
                 $receiverId = (int) $this->pdo->lastInsertId();
             } else {
-                $receiverId = (int) $receiver['id'];
+                $values = $data + array_intersect_key($fields, $result);
+                $assignments = array_map(static fn (string $column): string => "$column = :$column", array_keys($values));
+                $update = $this->pdo->prepare('UPDATE claves_cortas SET ' . implode(', ', $assignments)
+                    . ' WHERE id = :receiver AND id_cliente = :wallet');
+                $update->execute($values + ['receiver' => $receiverId, 'wallet' => $walletId]);
             }
 
             $intake = ['id' => $intakeId, 'wallet' => $walletId];
@@ -81,7 +105,7 @@ final class ProviderReceiverRegistration
                 }
             }
             $this->pdo->commit();
-            return $receiverId;
+            return ['receiver_id' => $receiverId, 'updated' => $updated];
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
@@ -90,9 +114,24 @@ final class ProviderReceiverRegistration
         }
     }
 
+    private static function modificationDate(array $result): ?string
+    {
+        $value = self::text($result, 'fecha', 40);
+        if ($value === null) {
+            return null;
+        }
+        foreach (['Y-m-d', 'd/m/Y', 'd-m-Y', 'Y-m-d H:i:s', 'Y-m-d\TH:i:s', 'Y-m-d\TH:i:sP', 'Y-m-d\TH:i:s.uP'] as $format) {
+            $date = DateTimeImmutable::createFromFormat('!' . $format, $value);
+            if ($date !== false && DateTimeImmutable::getLastErrors() === false) {
+                return $date->format(str_contains($format, ':') ? 'Y-m-d H:i:s' : 'Y-m-d');
+            }
+        }
+        throw new RuntimeException('La fecha devuelta por n8n no es válida.');
+    }
+
     private static function normalizeRfc(string $value): string
     {
-        return preg_replace('/[\s\p{Z}\p{Pd}\x{FEFF}]+/u', '', mb_strtoupper($value, 'UTF-8')) ?? '';
+        return preg_replace('/' . self::RFC_SEPARATORS . '/u', '', mb_strtoupper($value, 'UTF-8')) ?? '';
     }
 
     private static function text(array $result, string $field, ?int $limit = null): ?string

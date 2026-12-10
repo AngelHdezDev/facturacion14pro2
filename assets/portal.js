@@ -456,29 +456,52 @@
             event.preventDefault();
             providerDialog.showModal();
         });
-        providerDialog.querySelector('[data-provider-dialog-close]')?.addEventListener('click', () => providerDialog.close());
+        const closeProviderDialog = providerDialog.querySelector('[data-provider-dialog-close]');
+        closeProviderDialog?.addEventListener('click', () => providerDialog.close());
         const uploadForm = providerDialog.querySelector('form');
-        uploadForm?.addEventListener('submit', () => {
+        const uploadStatus = uploadForm?.querySelector('[data-provider-saving]');
+        const uploadSubmit = uploadForm?.querySelector('button[type="submit"]');
+        providerDialog.addEventListener('cancel', (event) => {
+            if (uploadSubmit?.disabled) event.preventDefault();
+        });
+        uploadForm?.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (uploadSubmit.disabled) return;
             uploadForm.elements.namedItem('provider_company_id').value = invoiceCompany.value;
-            const data = new FormData(invoiceForm);
-            const fields = ['tipo_factura', 'method_id', 'form_id', 'use_id', 'currency_id', 'voucher_type', 'retention', 'receiver_id', 'payment_id'];
-            const draft = Object.fromEntries(fields.map((field) => [field, data.get(field)]));
-            const quantities = data.getAll('quantity[]');
-            const prices = data.getAll('unit_price[]');
-            const descriptions = data.getAll('description[]');
-            const rates = data.getAll('tax_rate[]');
-            draft.details = data.getAll('concept_id[]').map((concept_id, index) => ({
-                concept_id, quantity: quantities[index], price: prices[index], description: descriptions[index], tax: rates[index],
-            }));
+            uploadStatus.textContent = 'Guardando el documento y registrando al proveedor…';
+            uploadStatus.hidden = false;
+            uploadSubmit.disabled = true;
+            if (closeProviderDialog) closeProviderDialog.disabled = true;
             try {
-                sessionStorage.setItem(providerDraftKey, JSON.stringify(draft));
-            } catch {
-                // El documento puede enviarse sin almacenamiento de sesión.
+                const response = await fetch(uploadForm.action, {
+                    method: 'POST', headers: {'Accept': 'application/json'}, body: new FormData(uploadForm),
+                });
+                const result = await response.json().catch(() => null);
+                if (!response.ok || !result?.ok) {
+                    throw new Error(result?.message || 'No se pudo guardar la constancia.');
+                }
+                if (!result.receiver_id) {
+                    uploadStatus.textContent = result.message;
+                    return;
+                }
+                preferredProviderReceiver = String(result.receiver_id);
+                const issuerId = String(result.company_id || '');
+                if (!invoiceCompany.value && issuerId && Array.from(invoiceCompany.options).some((option) => option.value === issuerId)) {
+                    invoiceCompany.value = issuerId;
+                    invoiceCompany.dispatchEvent(new Event('change', {bubbles: true}));
+                } else if (invoiceCompany.value) {
+                    await loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
+                }
+                uploadForm.reset();
+                uploadStatus.hidden = true;
+                providerDialog.close();
+                showToast(result.message, 'success');
+            } catch (error) {
+                uploadStatus.textContent = error instanceof Error ? error.message : 'No se pudo guardar la constancia.';
+            } finally {
+                uploadSubmit.disabled = false;
+                if (closeProviderDialog) closeProviderDialog.disabled = false;
             }
-            const status = uploadForm.querySelector('[data-provider-saving]');
-            if (status) status.hidden = false;
-            const submit = uploadForm.querySelector('button[type="submit"]');
-            if (submit) submit.disabled = true;
         });
     }
     const addInvoiceConcept = document.getElementById('addInvoiceConcept');

@@ -115,7 +115,7 @@ function provider_document_link(): App\ProviderDocumentLink
     );
 }
 
-/** @return array{id: int, path: string, url: string, webhook_notified: bool, receiver_id: ?int, validado: ?int} */
+/** @return array{id: int, path: string, url: string, webhook_notified: bool, receiver_id: ?int, receiver_updated: bool, validado: ?int} */
 function publish_provider_document(array $upload, int $walletId, int $operatorId): array
 {
     $storage = provider_document_storage();
@@ -148,7 +148,7 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
     }
 
     $notified = false;
-    $receiverId = null;
+    $registration = null;
     $validated = null;
     try {
         $response = (new App\ProviderDocumentWebhook())->notify($url, $walletId);
@@ -165,13 +165,15 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
             default => null,
         };
         if ($validated !== 0) {
-            $receiverId = (new App\ProviderReceiverRegistration($pdo))->save($response, $id, $walletId, $operatorId);
+            $registration = (new App\ProviderReceiverRegistration($pdo))->save($response, $id, $walletId, $operatorId);
         }
     } catch (Throwable $exception) {
         $step = $notified ? 'Registro de clave corta' : 'Webhook de documento de proveedor';
         error_log($step . ' #' . $id . ': ' . $exception->getMessage());
     }
-    return ['id' => $id, 'path' => $path, 'url' => $url, 'webhook_notified' => $notified, 'receiver_id' => $receiverId, 'validado' => $validated];
+    return ['id' => $id, 'path' => $path, 'url' => $url, 'webhook_notified' => $notified,
+        'receiver_id' => $registration['receiver_id'] ?? null, 'receiver_updated' => $registration['updated'] ?? false,
+        'validado' => $validated];
 }
 
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));

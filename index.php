@@ -5,7 +5,9 @@ declare(strict_types=1);
 $providerOperation = $_GET['provider_document'] ?? '';
 $providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
 $providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'public-download'], true);
-$jsonRequest = $providerUploadApi || $providerAutomationApi || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status'])
+$providerInvoiceJson = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json'
+    && ($_GET['invoice'] ?? '') === 'create' && ($_POST['action'] ?? '') === 'provider_upload';
+$jsonRequest = $providerUploadApi || $providerInvoiceJson || $providerAutomationApi || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status'])
     || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
     ini_set('display_errors', '0');
@@ -633,9 +635,24 @@ try {
                 $published['webhook_notified'] => 'La solicitud se envió correctamente. El sistema aún no ha confirmado el registro de la clave corta.',
                 default => 'No se pudo confirmar el envío del documento. El preingreso #' . $published['id'] . ' quedó registrado.',
             };
-            flash($outdated ? 'error' : ($registered ? 'success' : 'warning'), $message, 'provider-upload');
+            $noticeType = $outdated ? 'error' : ($registered ? 'success' : 'warning');
+            $successTitle = $published['receiver_updated'] ? 'Datos del proveedor actualizados' : 'Proveedor registrado correctamente';
+            if ($providerInvoiceJson) {
+                $receiverId = $published['receiver_id'];
+                $issuerId = $receiverId !== null && (int) ($_POST['provider_company_id'] ?? 0) === 0
+                    ? invoice_repository()->compatibleIssuerForReceiver($clientPortal->walletId, $receiverId) : 0;
+                header('Content-Type: application/json; charset=UTF-8');
+                header('Cache-Control: no-store');
+                echo json_encode([
+                    'ok' => true, 'type' => $noticeType, 'message' => $registered ? $successTitle : $message,
+                    'receiver_id' => $receiverId, 'company_id' => $issuerId,
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            flash($noticeType, $message, 'provider-upload');
             $_SESSION['flash']['provider_company_id'] = (int) ($_POST['provider_company_id'] ?? 0);
             $_SESSION['flash']['provider_receiver_id'] = $published['receiver_id'];
+            $_SESSION['flash']['provider_success_title'] = $successTitle;
             $_SESSION['flash']['provider_validado'] = $published['validado'];
             $returnQuery = ['invoice' => 'create'];
             if ($providerFromInvoice && isset($_GET['payment_id'])) {
@@ -851,6 +868,17 @@ try {
         }
     }
 } catch (RuntimeException $exception) {
+    if ($providerInvoiceJson) {
+        $databaseError = $exception instanceof PDOException;
+        if ($databaseError) {
+            error_log('Carga de constancia desde facturación: ' . $exception->getMessage());
+        }
+        http_response_code($databaseError ? 500 : 422);
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo json_encode(['ok' => false, 'message' => $databaseError ? 'No se pudo guardar la constancia.' : $exception->getMessage()], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     $providerError = $invoiceView === 'provider-upload'
         || ($invoiceView === 'create' && ($_POST['action'] ?? '') === 'provider_upload');
     flash('error', $exception->getMessage(), $providerError ? 'provider-upload' : null);
@@ -1038,7 +1066,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
         $providerUploadSucceeded = $flash['type'] === 'success';
         $providerNoticeTitle = match (true) {
             ($flash['provider_validado'] ?? null) === 0 => 'Constancia de situación fiscal desactualizada',
-            $providerUploadSucceeded => 'Proveedor registrado correctamente',
+            $providerUploadSucceeded => $flash['provider_success_title'] ?? 'Proveedor registrado correctamente',
             $flash['type'] === 'warning' => 'Registro de proveedor pendiente',
             default => 'No se pudo subir el documento',
         };
