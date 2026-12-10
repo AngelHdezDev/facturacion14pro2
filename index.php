@@ -7,7 +7,7 @@ $providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
 $providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'public-download'], true);
 $providerInvoiceJson = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json'
     && in_array($_GET['invoice'] ?? '', ['create', 'edit'], true) && ($_POST['action'] ?? '') === 'provider_upload';
-$jsonRequest = $providerUploadApi || $providerInvoiceJson || $providerAutomationApi || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status'])
+$jsonRequest = $providerUploadApi || $providerInvoiceJson || $providerAutomationApi || isset($_GET['chat']) || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status'])
     || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
     ini_set('display_errors', '0');
@@ -33,6 +33,10 @@ try {
     header('Cache-Control: no-store');
     echo json_encode(['ok' => false, 'message' => 'El servidor no pudo iniciar la solicitud.'], JSON_UNESCAPED_UNICODE);
     exit;
+}
+if (isset($_GET['chat'])) {
+    require_once APP_ROOT . '/src/client-chat.php';
+    handle_client_chat($_GET['chat']);
 }
 if (isset($_GET['webauthn'])) {
     handle_webauthn_endpoint((string) $_GET['webauthn']);
@@ -92,6 +96,7 @@ if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 $isAdministrator = App\ClientPortalAccess::isAdministratorRole((string) (current_user()['type'] ?? ''));
 $hasWallet = $clientPortal->walletId > 0;
+$clientChatAvailable = $hasWallet && strtolower(trim((string) (current_user()['type'] ?? ''))) === 'cliente';
 $administratorHome = $isAdministrator && $_SERVER['REQUEST_METHOD'] === 'GET'
     && $_GET === ['invoice' => 'list'];
 if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
@@ -1009,6 +1014,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
     <link rel="stylesheet" href="assets/theme.css">
     <link rel="stylesheet" href="assets/app.css?v=<?= e(filemtime(APP_ROOT . '/assets/app.css')) ?>">
+    <?php if ($clientChatAvailable): ?>
+        <link rel="stylesheet" href="assets/client-chat.css?v=<?= e(filemtime(APP_ROOT . '/assets/client-chat.css')) ?>">
+    <?php endif; ?>
 </head>
 <body class="portal-page">
 <a class="skip-link" href="#main-content">Saltar al contenido</a>
@@ -1198,5 +1206,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <script src="assets/invoice-list.js?v=<?= e(filemtime(APP_ROOT . '/assets/invoice-list.js')) ?>"></script>
 <?php endif; ?>
 <?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
+<?php if ($clientChatAvailable): ?>
+    <?php require APP_ROOT . '/views/client-chat.php'; ?>
+    <script src="assets/client-chat.js?v=<?= e(filemtime(APP_ROOT . '/assets/client-chat.js')) ?>"></script>
+<?php endif; ?>
 </body>
 </html>

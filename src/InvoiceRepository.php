@@ -12,8 +12,11 @@ final class InvoiceRepository
 {
     public const NOT_CANCELLED = "COALESCE(f.cancelado, 0) = 0
         AND LOWER(TRIM(COALESCE(f.status, ''))) NOT LIKE 'cancelad%'";
+    public const PENDING_STAMP = "TRIM(COALESCE(f.sello_sat, '')) = ''
+        AND TRIM(COALESCE(f.uuid, '')) = ''
+        AND LOWER(TRIM(COALESCE(f.status, ''))) NOT IN ('timbrado', 'timbrada')";
     public const HISTORICAL_STATUS_CUTOFF = '2026-10-01';
-    private const SETTLEMENT_TOLERANCE = 10;
+    public const SETTLEMENT_TOLERANCE = 10;
     private const PUE_METHOD = "f.metodo_pago IN (SELECT id FROM metodos_pago WHERE UPPER(TRIM(clave)) = 'PUE')";
 
     public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
@@ -46,9 +49,7 @@ final class InvoiceRepository
         $portal = $allAuthorizedCompanies ? $this->portal?->forAllAuthorizedCompanies() : $this->portal;
         $where .= $portal?->scope('f.nombre', 'f.razon') ?? '';
         if ($pendingStampOnly !== null) {
-            $pending = "TRIM(COALESCE(f.sello_sat, '')) = ''
-                AND TRIM(COALESCE(f.uuid, '')) = ''
-                AND LOWER(TRIM(COALESCE(f.status, ''))) NOT IN ('timbrado', 'timbrada')";
+            $pending = self::PENDING_STAMP;
             $where .= $pendingStampOnly ? " AND ({$pending})" : " AND NOT ({$pending})";
         }
         if ($automaticOnly) {

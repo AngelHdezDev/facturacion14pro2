@@ -16,6 +16,15 @@ El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/factur
 - `FACTURACION_SESSION_NAME` cambia el nombre de la cookie de sesión independiente.
 - `FACTURACION_WEBAUTHN_ORIGIN` permite indicar un origen HTTPS específico para el portal, compatible con `WEBAUTHN_RP_ID`. Por defecto se usa `WEBAUTHN_ORIGIN` del `.env` local.
 
+## Asistente de cartera
+
+El botón **Asistente de cartera** está disponible para clientes con una cartera asignada. El chat usa la conexión del portal, incluidas las credenciales `DB_USERNAME` y `DB_PASSWORD` de su `.env`. Usa la sesión del portal configurada con `FACTURACION_SESSION_NAME` y `APP_TIMEZONE` para interpretar fechas. Configura `APP_TIMEZONE=America/Mexico_City`.
+
+La cuenta del portal necesita `SELECT` en las fuentes de facturación, cartera y STP descritas en `src/ClientChatQueries.php`, además de las tablas que leen `ClientPortalAccess` y los servicios de documentos. El chat escribe solo en las tablas de historial de Sistema 14 (`s14_chat_conversaciones`, `s14_chat_mensajes` y `s14_chat_consultas`). Guarda las conversaciones con alcance `portal-clientes:v1:` seguido de la firma del usuario, cartera y empresas. Las consultas y archivos de facturas y complementos respetan la cartera y las empresas en contexto. Movimientos asignados conserva el alcance por cartera. Mi cartera aplica además las empresas en contexto y el periodo del módulo. La consulta de PPD considera pendiente el saldo mayor a medio centavo, como la selección de facturas para complementos.
+
+- `DEEPSEEK_API_KEY` habilita la interpretación de preguntas abiertas con el modelo Flash. Las búsquedas directas y el formato de las respuestas se resuelven en PHP.
+- `S14_CHAT_REVIEW_WEBHOOK_URL` habilita **Enviar a revisión**. Configura un destino HTTPS autorizado que valide el origen `portal-clientes`, deduplique por `Idempotency-Key` y aplique sus permisos al leer la conversación.
+
 ## Carga de documentos de proveedor
 
 Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incluye el archivo en `provider_document` y el token del formulario en `csrf_token`, junto con la cookie de sesión del portal. Se admiten PDF, JPG y PNG de hasta 10 MB.
