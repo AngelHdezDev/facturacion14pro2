@@ -1377,7 +1377,7 @@ textarea:focus {
 }
 
 .movement-table.invoice-table tr.invoice-overdue-pue > td {
-    background: var(--color-primary-soft);
+    background: color-mix(in srgb, var(--color-primary) 13%, var(--color-surface));
 }
 
 .movement-table.invoice-table tr.invoice-overdue-pue > td:first-child {
