@@ -336,7 +336,7 @@
                                 <?php endif; ?>
                                 <?php if ($paymentMethodCode === 'PUE' && !$showSettledStatus && $clientPortal->canIssue((int) $row['company_id'])): ?>
                                     <form method="post" action="?invoice=list" data-confirm-sweetalert
-                                          data-confirm="Al liquidar este movimiento debes de estar muy seguro porque tendra consecuencias fiscales"
+                                          data-confirm="Al liquidar este movimiento debes de estar muy seguro porque tendra consecuencias contables"
                                           data-confirm-title="Liquidar factura" data-confirm-accept="Sí, liquidar">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                         <input type="hidden" name="action" value="invoice_mark_paid">
