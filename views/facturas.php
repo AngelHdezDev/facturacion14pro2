@@ -263,10 +263,11 @@
                 $isSettled = (int) $row['is_settled'] === 1;
                 $invoiceDate = substr(trim((string) $row['fecha']), 0, 10);
                 $invoiceStampDate = substr(trim((string) $row['fecha_timbrado']), 0, 10);
-                $stampedBeforeHighlightStart = $invoiceStampDate !== '' && $invoiceStampDate !== '0000-00-00'
-                    && $invoiceStampDate < '2026-10-01';
+                $usesHistoricalStatus = $invoiceStamped && (int) $row['method_id'] !== 23
+                    && $invoiceStampDate !== '' && $invoiceStampDate !== '0000-00-00' && $invoiceStampDate < '2026-10-01';
+                $showSettledStatus = $isSettled || $usesHistoricalStatus;
                 $highlightUnpaidPue = false;
-                if (!$invoicePendingOnly && $invoiceStamped && !$stampedBeforeHighlightStart && $paymentMethodCode === 'PUE' && !$isSettled
+                if (!$invoicePendingOnly && $invoiceStamped && $paymentMethodCode === 'PUE' && !$showSettledStatus
                     && (float) $row['saldo_pendiente'] > 0 && $invoiceDate < $invoiceMonthStart) {
                     $parsedInvoiceDate = DateTimeImmutable::createFromFormat('!Y-m-d', $invoiceDate);
                     $highlightUnpaidPue = $parsedInvoiceDate !== false && $parsedInvoiceDate->format('Y-m-d') === $invoiceDate;
@@ -308,8 +309,8 @@
                     </td>
                     <?php if (!$invoicePendingOnly): ?>
                         <td>
-                            <span class="operation-badge invoice-status <?= $isSettled ? 'invoice-status-settled' : 'invoice-status-unsettled' ?>"><?= $isSettled ? 'Liquidada' : 'No liquidada' ?></span>
-                            <?php if (!$isSettled && $paymentMethodCode !== 'PUE'): ?>
+                            <span class="operation-badge invoice-status <?= $showSettledStatus ? 'invoice-status-settled' : 'invoice-status-unsettled' ?>"><?= $showSettledStatus ? 'Liquidada' : 'No liquidada' ?></span>
+                            <?php if (!$showSettledStatus && $paymentMethodCode !== 'PUE'): ?>
                                 <span class="movement-cell-secondary"><?= e(report_value($row['saldo_pendiente'], 'money')) ?></span>
                             <?php endif; ?>
                             <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>
