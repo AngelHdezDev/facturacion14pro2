@@ -96,7 +96,6 @@ if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 $isAdministrator = App\ClientPortalAccess::isAdministratorRole((string) (current_user()['type'] ?? ''));
 $hasWallet = $clientPortal->walletId > 0;
-$clientChatAvailable = $hasWallet && strtolower(trim((string) (current_user()['type'] ?? ''))) === 'cliente';
 $administratorHome = $isAdministrator && $_SERVER['REQUEST_METHOD'] === 'GET'
     && $_GET === ['invoice' => 'list'];
 if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
@@ -1014,7 +1013,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
     <link rel="stylesheet" href="assets/theme.css">
     <link rel="stylesheet" href="assets/app.css?v=<?= e(filemtime(APP_ROOT . '/assets/app.css')) ?>">
-    <?php if ($clientChatAvailable): ?>
+    <?php if ($hasWallet): ?>
         <link rel="stylesheet" href="assets/client-chat.css?v=<?= e(filemtime(APP_ROOT . '/assets/client-chat.css')) ?>">
     <?php endif; ?>
 </head>
@@ -1206,7 +1205,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
     <script src="assets/invoice-list.js?v=<?= e(filemtime(APP_ROOT . '/assets/invoice-list.js')) ?>"></script>
 <?php endif; ?>
 <?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
-<?php if ($clientChatAvailable): ?>
+<?php if ($hasWallet): ?>
     <?php require APP_ROOT . '/views/client-chat.php'; ?>
     <script src="assets/client-chat.js?v=<?= e(filemtime(APP_ROOT . '/assets/client-chat.js')) ?>"></script>
 <?php endif; ?>

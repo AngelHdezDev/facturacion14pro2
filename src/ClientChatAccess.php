@@ -15,11 +15,12 @@ final class ClientChatAccess
 
     public static function load(PDO $pdo, int $user, int $company): self
     {
-        $query = $pdo->prepare("SELECT c.id FROM usuarios u JOIN clientes c ON c.id = u.cliente
-            WHERE u.id = ? AND u.tipo = 'cliente'");
+        $query = $pdo->prepare('SELECT c.id, u.tipo FROM usuarios u JOIN clientes c ON c.id = u.cliente
+            WHERE u.id = ?');
         $query->execute([$user]);
-        $wallet = (int) $query->fetchColumn();
-        if ($wallet <= 0) {
+        $account = $query->fetch(PDO::FETCH_ASSOC);
+        $wallet = (int) ($account['id'] ?? 0);
+        if ($wallet <= 0 || !ClientPortalAccess::canAccessRole((string) ($account['tipo'] ?? ''))) {
             throw new ChatException('Tu cuenta no tiene acceso al asistente de cartera.', 403);
         }
         $portal = new ClientPortalAccess($pdo, $user, $wallet, $company);

@@ -7,6 +7,7 @@ use App\ChatRepository;
 use App\ClientChatAccess;
 use App\ClientChatQueries;
 use App\ClientChatService;
+use App\ClientPortalAccess;
 use App\DeepSeekChatClient;
 use App\LocalComplementStampService;
 use App\PdfDocumentService;
@@ -16,7 +17,7 @@ function handle_client_chat(mixed $route): never
     header('Content-Type: application/json; charset=UTF-8');
     header('Cache-Control: private, no-store, max-age=0');
     try {
-        if (strtolower(trim((string) (current_user()['type'] ?? ''))) !== 'cliente') {
+        if (!ClientPortalAccess::canAccessRole((string) (current_user()['type'] ?? ''))) {
             throw new ChatException('Tu cuenta no tiene acceso al asistente de cartera.', 403);
         }
         $method = match ($route) {
