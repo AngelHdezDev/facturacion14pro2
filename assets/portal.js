@@ -2084,9 +2084,29 @@
         form.addEventListener('submit', (event) => {
             if (form.dataset.confirmed === 'true') {
                 delete form.dataset.confirmed;
+                if (form.hasAttribute('data-confirm-sweetalert')) {
+                    form.elements.namedItem('confirm_liquidation').value = 'yes';
+                }
                 return;
             }
             event.preventDefault();
+            if (form.hasAttribute('data-confirm-sweetalert') && window.Swal) {
+                void window.Swal.fire({
+                    title: form.dataset.confirmTitle,
+                    text: form.dataset.confirm,
+                    icon: 'warning',
+                    showCancelButton: true,
+                    focusCancel: true,
+                    confirmButtonText: form.dataset.confirmAccept,
+                    cancelButtonText: 'Cancelar',
+                    confirmButtonColor: '#c74700',
+                }).then(({isConfirmed}) => {
+                    if (!isConfirmed) return;
+                    form.dataset.confirmed = 'true';
+                    form.requestSubmit(event.submitter || undefined);
+                });
+                return;
+            }
             pendingForm = form;
             clearDetails();
             title.textContent = form.dataset.confirmTitle || 'Confirmar operación';

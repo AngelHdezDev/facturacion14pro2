@@ -787,6 +787,14 @@ try {
                 }
                 flash('success', $stampOnSave ? 'Factura #' . $invoiceId . ' guardada. ' . $message : $message);
                 redirect($withMovementReturn($stampOnSave || $invoicePendingOnly ? '?invoice=list&q=' . $invoiceId : '?invoice=list'));
+            } elseif ($postAction === 'invoice_mark_paid' && $invoiceView === 'list') {
+                if (($_POST['confirm_liquidation'] ?? '') !== 'yes') {
+                    throw new RuntimeException('Confirma la liquidación antes de continuar.');
+                }
+                $invoiceId = (int) ($_POST['id'] ?? 0);
+                invoice_repository()->markPueAsPaid($invoiceId);
+                flash('success', 'La factura #' . $invoiceId . ' quedó marcada como liquidada.');
+                redirect('?invoice=list&q=' . $invoiceId);
             } elseif ($postAction === 'invoice_resend') {
                 $invoiceId = (int) ($_POST['id'] ?? 0);
                 $clientPortal->assertDocument('factura', $invoiceId);
@@ -1118,6 +1126,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <script src="assets/movement-highlights.js"></script>
 <script src="assets/global-search.js"></script>
 <script src="assets/searchable-select.js?v=<?= e(filemtime(APP_ROOT . '/assets/searchable-select.js')) ?>"></script>
+<?php if ($invoiceView === 'list' && !$invoicePendingOnly): ?>
+    <script src="assets/sweetalert2/sweetalert2.all.min.js?v=11.26.26"></script>
+<?php endif; ?>
 <script src="assets/portal.js?v=<?= e(filemtime(APP_ROOT . '/assets/portal.js')) ?>"></script>
 <?php if (in_array($invoiceView, ['list', 'complements'], true)): ?>
     <script src="assets/invoice-list.js?v=<?= e(filemtime(APP_ROOT . '/assets/invoice-list.js')) ?>"></script>

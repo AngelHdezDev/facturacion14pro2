@@ -264,7 +264,8 @@
                 $invoiceDate = substr(trim((string) $row['fecha']), 0, 10);
                 $invoiceStampDate = substr(trim((string) $row['fecha_timbrado']), 0, 10);
                 $usesHistoricalStatus = $invoiceStamped && (int) $row['method_id'] !== 23
-                    && $invoiceStampDate !== '' && $invoiceStampDate !== '0000-00-00' && $invoiceStampDate < '2026-10-01';
+                    && $invoiceStampDate !== '' && $invoiceStampDate !== '0000-00-00'
+                    && $invoiceStampDate < App\InvoiceRepository::HISTORICAL_STATUS_CUTOFF;
                 $showSettledStatus = $isSettled || $usesHistoricalStatus;
                 $highlightUnpaidPue = false;
                 if (!$invoicePendingOnly && $invoiceStamped && $paymentMethodCode === 'PUE' && !$showSettledStatus
@@ -332,6 +333,17 @@
                                         data-invoice-email="<?= e($row['cliente_correo'] ?? '') ?>">Enviar PDF y XML por correo</button>
                                 <?php if ((int) $row['has_visible_complements'] === 1): ?>
                                     <a class="button compact" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Complementos asociados</a>
+                                <?php endif; ?>
+                                <?php if ($paymentMethodCode === 'PUE' && !$showSettledStatus && $clientPortal->canIssue((int) $row['company_id'])): ?>
+                                    <form method="post" action="?invoice=list" data-confirm-sweetalert
+                                          data-confirm="Al liquidar este movimiento debes de estar muy seguro porque tendra consecuencias fiscales"
+                                          data-confirm-title="Liquidar factura" data-confirm-accept="Sí, liquidar">
+                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                        <input type="hidden" name="action" value="invoice_mark_paid">
+                                        <input type="hidden" name="id" value="<?= e($row['id']) ?>">
+                                        <input type="hidden" name="confirm_liquidation" value="">
+                                        <button type="submit" class="button compact">Liquidar</button>
+                                    </form>
                                 <?php endif; ?>
                             </div>
                         <?php elseif ($invoicePendingOnly && $invoiceIsPending): ?>

@@ -12,7 +12,9 @@ final class InvoiceRepository
 {
     public const NOT_CANCELLED = "COALESCE(f.cancelado, 0) = 0
         AND LOWER(TRIM(COALESCE(f.status, ''))) NOT LIKE 'cancelad%'";
+    public const HISTORICAL_STATUS_CUTOFF = '2026-10-01';
     private const SETTLEMENT_TOLERANCE = 10;
+    private const PUE_METHOD = "f.metodo_pago IN (SELECT id FROM metodos_pago WHERE UPPER(TRIM(clave)) = 'PUE')";
 
     public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
     {
@@ -206,14 +208,34 @@ final class InvoiceRepository
         $linkedPayment = "EXISTS (SELECT 1 FROM relacion_factura_pago rel_pago
             INNER JOIN pagos p ON p.id = rel_pago.id_pago
             WHERE rel_pago.id_factura = f.id{$paymentScope})";
+        $markedPuePayment = "(COALESCE(f.pagada_marca, 0) = 1 AND " . self::PUE_METHOD
+            . " AND TRIM(COALESCE(f.uuid, '')) <> '')";
         $settled = "CASE WHEN f.metodo_pago = 2 THEN ABS({$difference}) <= " . self::SETTLEMENT_TOLERANCE
-            . " ELSE (COALESCE({$paymentId}, 0) > 0 OR {$linkedPayment}) END";
+            . " ELSE (COALESCE({$paymentId}, 0) > 0 OR {$linkedPayment} OR {$markedPuePayment}) END";
         $balance = "CASE WHEN ({$settled}) THEN 0 WHEN f.metodo_pago = 2 THEN {$difference}
             ELSE COALESCE(f.total_iva, 0) END";
         $state = "CASE WHEN ({$settled}) THEN 'settled'
             WHEN f.metodo_pago = 2 AND COALESCE(pagos_factura.total_pagado, 0) > 0 THEN 'pending'
             ELSE 'no_payments' END";
         return compact('join', 'paymentId', 'settled', 'balance', 'state');
+    }
+
+    public function markPueAsPaid(int $id): void
+    {
+        $this->portal?->assertDocument('factura', $id, true);
+        $where = " WHERE f.id = :id AND COALESCE(f.desactivado, 0) = 0
+            AND TRIM(COALESCE(f.uuid, '')) <> '' AND " . self::NOT_CANCELLED . ' AND ' . self::PUE_METHOD
+            . ($this->portal?->scope('f.nombre', 'f.razon') ?? '');
+        $params = ['id' => $id];
+        $update = $this->pdo->prepare('UPDATE facturas AS f SET pagada_marca = 1' . $where . ' AND COALESCE(f.pagada_marca, 0) <> 1');
+        $update->execute($params);
+        if ($update->rowCount() === 0) {
+            $alreadyPaid = $this->pdo->prepare('SELECT 1 FROM facturas f' . $where . ' AND f.pagada_marca = 1');
+            $alreadyPaid->execute($params);
+            if ($alreadyPaid->fetchColumn() === false) {
+                throw new RuntimeException('Solo se pueden liquidar facturas PUE timbradas y vigentes.');
+            }
+        }
     }
 
     private function listRows(
