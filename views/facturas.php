@@ -271,7 +271,10 @@
                     <?php endif; ?>
                     <td class="invoice-id-cell"><strong>#<?= e($row['id']) ?></strong><small><?= e(($row['serie'] ?? '') . ($row['folio'] ?? '')) ?></small></td>
                     <td><span class="movement-cell-main"><?= e($row['empresa']) ?></span><span class="movement-cell-secondary"><?= e($row['usuario']) ?></span></td>
-                    <td><strong class="invoice-receiver-name"><?= e(implode(' · ', array_filter([trim((string) $row['rfc']), trim((string) $row['receptor'])])) ?: 'Sin razón social') ?></strong></td>
+                    <td>
+                        <span class="movement-cell-main"><?= e(trim((string) $row['receptor']) ?: 'Sin razón social') ?></span>
+                        <?php if (trim((string) $row['rfc']) !== ''): ?><span class="movement-cell-secondary"><?= e(trim((string) $row['rfc'])) ?></span><?php endif; ?>
+                    </td>
                     <td>
                         <?php
                         $paymentMethodLabel = trim((string) $row['metodo_pago']);

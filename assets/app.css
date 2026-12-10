@@ -1327,15 +1327,6 @@ textarea:focus {
 .invoice-table .invoice-date {
     display: block;
     overflow-wrap: anywhere;
-    font-weight: 720;
-    line-height: 1.35;
-}
-
-.invoice-table .invoice-receiver-name {
-    color: var(--color-heading);
-    font-size: 15px;
-    font-weight: 800;
-    overflow-wrap: anywhere;
 }
 
 .invoice-table .invoice-payment-method {
