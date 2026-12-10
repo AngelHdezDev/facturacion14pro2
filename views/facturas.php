@@ -262,8 +262,11 @@
                 $paymentMethodCode = strtoupper(trim((string) $row['method_code']));
                 $isSettled = (int) $row['is_settled'] === 1;
                 $invoiceDate = substr(trim((string) $row['fecha']), 0, 10);
+                $invoiceStampDate = substr(trim((string) $row['fecha_timbrado']), 0, 10);
+                $stampedBeforeHighlightStart = $invoiceStampDate !== '' && $invoiceStampDate !== '0000-00-00'
+                    && $invoiceStampDate < '2026-10-01';
                 $highlightUnpaidPue = false;
-                if (!$invoicePendingOnly && $invoiceStamped && $paymentMethodCode === 'PUE' && !$isSettled
+                if (!$invoicePendingOnly && $invoiceStamped && !$stampedBeforeHighlightStart && $paymentMethodCode === 'PUE' && !$isSettled
                     && (float) $row['saldo_pendiente'] > 0 && $invoiceDate < $invoiceMonthStart) {
                     $parsedInvoiceDate = DateTimeImmutable::createFromFormat('!Y-m-d', $invoiceDate);
                     $highlightUnpaidPue = $parsedInvoiceDate !== false && $parsedInvoiceDate->format('Y-m-d') === $invoiceDate;

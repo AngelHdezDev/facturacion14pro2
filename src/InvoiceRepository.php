@@ -243,7 +243,7 @@ final class InvoiceRepository
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
             LEFT JOIN usuarios u ON u.id = f.usuario_crea ' . ($paymentSql['join'] ?? '');
         $pagination = $limit === null ? '' : " LIMIT {$limit} OFFSET {$offset}";
-        $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.serie, f.folio, f.total_iva, f.uuid, f.token,
+        $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.fecha_timbrado, f.serie, f.folio, f.total_iva, f.uuid, f.token,
             f.sello_sat, f.cancelado, f.desactivado, f.retencion_isr_tasa, f.retencion_iva_tasa,
             CASE WHEN TRIM(COALESCE(f.xml_firmado, "")) <> "" THEN 1 ELSE 0 END AS has_signed_xml,
             f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
