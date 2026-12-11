@@ -6,6 +6,18 @@ namespace App;
 
 final class Movements
 {
+    public const BANK_DATE_SQL = "COALESCE(NULLIF(p.fecha_banco, ''), NULLIF(p.fecha_operacion, ''), p.fecha_captura)";
+
+    public static function isFromPriorBankMonth(mixed $value, string $monthStart): bool
+    {
+        $date = substr(trim((string) $value), 0, 10);
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)) {
+            return false;
+        }
+        return (int) $parts[1] >= 1000 && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])
+            && $date < $monthStart;
+    }
+
     public static function all(): array
     {
         return [

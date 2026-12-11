@@ -228,19 +228,13 @@
                         $hasPendingMovementPpd = isset($movementCompaniesWithPpd[$movementCompanyIdForRow]);
                         $canCreateMovementComplement = $movementCanIssueDocument
                             && abs((float) ($row['monto'] ?? 0)) > 0.005
+                            && !App\Movements::isFromPriorBankMonth($row['fecha_banco'] ?? null, $movementMonthStart)
                             && ($movementKey !== 'asignados' || $hasPendingMovementPpd);
 
-                        $movementBankDate = substr(trim((string) ($row['fecha_banco'] ?? '')), 0, 10);
-                        $bankDate = DateTimeImmutable::createFromFormat('!Y-m-d', $movementBankDate);
-                        $movementFromPriorMonth = $movementKey === 'asignados'
-                            && $bankDate !== false && $bankDate->format('Y-m-d') === $movementBankDate
-                            && $movementBankDate < $movementMonthStart;
-                        $canCreateMovementInvoice = $movementCanIssueDocument && !$movementFromPriorMonth;
                         $hasMovementContextMenu = !$isWithdrawalMovement
                             && ($displayMovementInvoiceId > 0
                                 || $movementComplementId > 0
-                                || $canCreateMovementComplement
-                                || $canCreateMovementInvoice); ?>
+                                || $movementCanIssueDocument); ?>
                         <?php
                         $visibleMovementSearchText = '';
                         if ($movementHasVisibleSearch) {
@@ -342,7 +336,7 @@
                                                     <a data-record-action data-action-label="Mostrar complemento" data-action-icon="receipt" href="?<?= e(http_build_query($complementLink)) ?>">Mostrar complemento</a>
                                                 <?php endif; ?>
                                             <?php else: ?>
-                                                <?php if ($canCreateMovementInvoice): ?>
+                                                <?php if ($movementCanIssueDocument): ?>
                                                     <a data-record-action data-action-label="Hacer factura" data-action-icon="document" href="?<?= e(http_build_query(['invoice' => 'create'] + $movementCreateQuery)) ?>">Hacer factura</a>
                                                 <?php endif; ?>
                                                 <?php if ($canCreateMovementComplement): ?>
@@ -359,7 +353,6 @@
                                             $matchedMovementInvoiceId > 0 => 'El movimiento coincide con una factura que no está disponible para tu cuenta.',
                                             (string) ($row['status'] ?? '') !== 'asignado' => 'El movimiento debe estar asignado para facturarlo.',
                                             (int) ($row['client_id'] ?? 0) <= 0 => 'El movimiento no tiene una cartera válida.',
-                                            $movementFromPriorMonth && !$hasPendingMovementPpd => 'La empresa no tiene facturas PPD con saldo pendiente en esta cartera.',
                                             default => 'Tu cuenta no tiene permiso para emitir documentos desde este movimiento.',
                                         };
                                         ?>

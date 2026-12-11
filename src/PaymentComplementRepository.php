@@ -23,6 +23,7 @@ final class PaymentComplementRepository
         SELECT SUM(fc.total_factura) FROM facturas_complementos fc
         WHERE fc.id_pago = p.id AND COALESCE(fc.status, '') <> 'Cancelado'
     ), 0), 2)";
+    private const BANK_DATE = 'DATE(' . Movements::BANK_DATE_SQL . ')';
     private const AVAILABLE_PAYMENT_SOURCE = " FROM pagos p
         LEFT JOIN captura ca ON ca.id = p.id_captura
         INNER JOIN empresas e ON e.id = CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)
@@ -30,6 +31,9 @@ final class PaymentComplementRepository
           AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <= 0
           AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
               AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)
+          AND NOT COALESCE(" . self::BANK_DATE . " >= '1000-01-01'
+              AND DAYOFMONTH(" . self::BANK_DATE . ") BETWEEN 1 AND DAYOFMONTH(LAST_DAY(" . self::BANK_DATE . "))
+              AND " . self::BANK_DATE . " < :bank_month_start, 0)
           AND " . self::PAYMENT_AVAILABLE . ' > 0';
     private const TREATMENT_LABELS = [
         'T' => 'Típico · IVA 16%',
@@ -213,7 +217,7 @@ final class PaymentComplementRepository
         }
         $query = $this->pdo->prepare('SELECT 1' . self::AVAILABLE_PAYMENT_SOURCE
             . ' AND e.id IN (' . implode(', ', $pendingCompanyIds) . ') LIMIT 1');
-        $query->execute(['client' => (string) $clientId]);
+        $query->execute(['client' => (string) $clientId, 'bank_month_start' => date('Y-m-01')]);
         return $query->fetchColumn() !== false;
     }
 
@@ -309,7 +313,7 @@ final class PaymentComplementRepository
                 DATE(COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_asignacion, p.fecha_captura)) AS payment_date,
                 " . self::PAYMENT_AVAILABLE . ' AS available' . self::AVAILABLE_PAYMENT_SOURCE
             . ' AND e.id = :company ORDER BY p.id DESC');
-        $query->execute(['client' => (string) $clientId, 'company' => $companyId]);
+        $query->execute(['client' => (string) $clientId, 'company' => $companyId, 'bank_month_start' => date('Y-m-01')]);
         return $query->fetchAll();
     }
 
@@ -328,6 +332,7 @@ final class PaymentComplementRepository
                 COALESCE((SELECT SUM(fc.total_factura)
                     FROM facturas_complementos fc
                     WHERE fc.id_pago = p.id AND COALESCE(fc.status, '') <> 'Cancelado'), 0) AS utilizado,
+                " . self::BANK_DATE . " AS bank_date,
                 DATE(COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_asignacion, p.fecha_captura)) AS payment_date
             FROM pagos p
             LEFT JOIN captura ca ON ca.id = p.id_captura
@@ -353,6 +358,7 @@ final class PaymentComplementRepository
         if (self::positiveIntegerReference($payment['id_factura_res'] ?? null) > 0) {
             throw new RuntimeException('El movimiento ya está relacionado con un complemento de pago.');
         }
+        self::assertBankDateAllowsComplement($payment['bank_date']);
 
         $clientId = (int) $payment['client_id'];
         $companyId = (int) $payment['company_id'];
@@ -542,7 +548,7 @@ final class PaymentComplementRepository
                 $payment = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, p.id_factura, p.id_factura_res,
                         CAST(p.nombre AS UNSIGNED) AS client_id,
                         CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED) AS company_id,
-                        ABS(p.monto) AS movement_amount
+                        ABS(p.monto) AS movement_amount, " . self::BANK_DATE . " AS bank_date
                     FROM pagos p
                     LEFT JOIN captura ca ON ca.id = p.id_captura
                     WHERE p.id = :id AND p.status = 'asignado'
@@ -567,6 +573,7 @@ final class PaymentComplementRepository
                 if (self::positiveIntegerReference($paymentRow['id_factura_res'] ?? null) > 0) {
                     throw new RuntimeException('El movimiento ya está relacionado con un complemento de pago.');
                 }
+                self::assertBankDateAllowsComplement($paymentRow['bank_date']);
                 $used = $this->pdo->prepare("SELECT COALESCE(SUM(total_factura), 0)
                     FROM facturas_complementos
                     WHERE id_pago = :payment AND COALESCE(status, '') <> 'Cancelado'");
@@ -682,6 +689,13 @@ final class PaymentComplementRepository
                 $this->pdo->rollBack();
             }
             throw $exception;
+        }
+    }
+
+    private static function assertBankDateAllowsComplement(mixed $bankDate): void
+    {
+        if (Movements::isFromPriorBankMonth($bankDate, date('Y-m-01'))) {
+            throw new RuntimeException('La fecha de banco es de un mes anterior. Desde este depósito solo puedes hacer una factura.');
         }
     }
 

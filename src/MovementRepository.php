@@ -427,7 +427,7 @@ final class MovementRepository
                         p.detalle AS __detalle, p.descripcion AS __descripcion,
                         p.descripcion_detallada AS __descripcion_detallada,
                         CONCAT_WS(' ', p.detalle, p.descripcion, p.descripcion_detallada) AS detalles,
-                        COALESCE(NULLIF(p.fecha_banco, ''), NULLIF(p.fecha_operacion, ''), p.fecha_captura) AS fecha_banco,
+                        " . Movements::BANK_DATE_SQL . " AS fecha_banco,
                         p.fecha_asignacion, u.nombre AS asigno
                  FROM pagos p
                  LEFT JOIN captura c ON c.id = p.id_captura
