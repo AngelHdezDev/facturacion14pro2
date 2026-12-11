@@ -1,3 +1,4 @@
+<?php /* Botón del chat oculto temporalmente.
 <button type="button" class="client-chat-launcher" data-client-chat-open aria-label="Asistente de cartera"
     title="Asistente de cartera" aria-haspopup="dialog" aria-controls="client-chat">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -5,6 +6,7 @@
         <path d="M21 15a3 3 0 0 1-3 3H9l-6 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3zM7 8h10M7 12h7"/>
     </svg>
 </button>
+*/ ?>
 <?php if ($useChatIframe ?? false): ?>
 <dialog id="client-chat" class="client-chat client-chat-embed"
     aria-label="Asistente de consultas de Sistema 14"
