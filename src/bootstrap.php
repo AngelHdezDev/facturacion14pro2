@@ -316,7 +316,7 @@ function payment_movement_label(int $id, string $type, mixed $amount, ?string $b
     $type = strcasecmp($type, 'Deposito') === 0 ? 'Depósito' : $type;
     $label = '#' . $id . ' · ' . $type . ' · ' . report_value($amount, 'money');
     $date = filter_date_value($bankDate);
-    return $date === '' ? $label : $label . ' · ' . implode('/', array_reverse(explode('-', $date)));
+    return $date === '' ? $label : $label . ' · ' . display_date($date);
 }
 
 function xlsx_export_service(): XlsxExportService
