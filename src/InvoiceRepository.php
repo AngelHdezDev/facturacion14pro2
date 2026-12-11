@@ -391,19 +391,10 @@ final class InvoiceRepository
     public function receivers(int $clientId, int $issuerId): array
     {
         $this->portal?->assertWallet($clientId);
-        $rfcs = $this->portal?->invoiceReceiverRfcFilter($issuerId);
-        if ($rfcs === []) {
-            return [];
-        }
-        $params = [$clientId];
-        $sql = 'SELECT id, clave_corta, razon_social, rfc, cp, regimen_fiscal FROM claves_cortas WHERE id_cliente = ?';
-        if ($rfcs !== null) {
-            $placeholders = implode(', ', array_fill(0, count($rfcs), '?'));
-            $sql .= " AND UPPER(TRIM(rfc)) IN ({$placeholders})";
-            $params = [...$params, ...$rfcs];
-        }
-        $query = $this->pdo->prepare($sql . ' ORDER BY razon_social, id');
-        $query->execute($params);
+        $this->portal?->assertCompanyInContext($issuerId);
+        $query = $this->pdo->prepare('SELECT id, clave_corta, razon_social, rfc, cp, regimen_fiscal
+            FROM claves_cortas WHERE id_cliente = ? ORDER BY razon_social, id');
+        $query->execute([$clientId]);
         return $query->fetchAll();
     }
 
@@ -419,14 +410,8 @@ final class InvoiceRepository
         if (!is_string($rfc) || $rfc === '') {
             return 0;
         }
-        foreach ($this->portal->companiesInContext() as $issuer) {
-            $issuerId = (int) $issuer['id'];
-            $allowedRfcs = $this->portal->invoiceReceiverRfcFilter($issuerId);
-            if ($allowedRfcs === null || in_array($rfc, $allowedRfcs, true)) {
-                return $issuerId;
-            }
-        }
-        return 0;
+        $companies = $this->portal->companiesInContext();
+        return (int) ($companies[0]['id'] ?? 0);
     }
 
     public function concepts(int $companyId): array
@@ -594,7 +579,7 @@ final class InvoiceRepository
             $this->portal?->assertWallet($clientId);
             $this->portal?->assertCompanyInContext($companyId);
         } elseif ($receiverId === false || !in_array($receiverId, array_map('intval', array_column($this->receivers($clientId, $companyId), 'id')), true)) {
-            throw new RuntimeException('La razón social no está permitida para la empresa emisora seleccionada.');
+            throw new RuntimeException('La razón social no está disponible en tu cartera.');
         }
         $invoiceType = strtolower(trim((string) ($input['tipo_factura'] ?? $input['invoice_type'] ?? 'sencilla')));
         if (!in_array($invoiceType, ['sencilla', 'completa'], true)) {

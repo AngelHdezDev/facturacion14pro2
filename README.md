@@ -8,6 +8,8 @@ El portal lee su propio `.env`. La copia inicial conserva las credenciales y sig
 
 La sesión usa su propia cookie y los XML de complementos se guardan en `storage/fiscal/complements`. Los motores de PDF y QR se cargan desde las dependencias instaladas en esta carpeta. Los logos de empresas también se pueden colocar en `assets/company-logos`, con el nombre de archivo registrado.
 
+Cada empresa emisora autorizada puede facturar a las razones sociales registradas en la cartera del usuario.
+
 El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/facturacion_14/`. Con Apache, habilita las reglas de `.htaccess`. En otro servidor, bloquea el acceso HTTP al `.env` y a `config`, `src`, `views`, `vendor` y `storage`. El portal requiere PHP 8.2 o posterior con PDO MySQL, cURL, DOM, GD, MBString, OpenSSL y ZIP. Las dependencias PHP se instalan con `composer install --no-dev`.
 
 ### Variables opcionales

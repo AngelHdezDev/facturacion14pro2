@@ -10,7 +10,6 @@ use RuntimeException;
 final class ClientPortalAccess
 {
     private ?array $companies = null;
-    private ?array $invoiceReceiverCompanies = null;
     private ?array $movementCompany = null;
 
     public function __construct(
@@ -142,30 +141,6 @@ final class ClientPortalAccess
         $query = $this->pdo->prepare('SELECT id, nombre FROM clientes WHERE id = :wallet');
         $query->execute(['wallet' => $this->walletId]);
         return $query->fetchAll();
-    }
-
-    /** @return list<string>|null RFC permitidos para un emisor externo. Un emisor propio usa toda la cartera. */
-    public function invoiceReceiverRfcFilter(int $issuerId): ?array
-    {
-        $this->assertCompanyInContext($issuerId);
-        if ($this->invoiceReceiverCompanies === null) {
-            $query = $this->pdo->prepare("SELECT DISTINCT e.id, UPPER(TRIM(COALESCE(e.rfc, ''))) AS rfc, ce.tipo_rel
-                FROM cliente_empresa ce
-                INNER JOIN empresas e ON e.id = ce.id_empresa
-                WHERE ce.id_usuario = :user AND ce.tipo_rel IN (1, 2)");
-            $query->execute(['user' => $this->userId]);
-            $this->invoiceReceiverCompanies = $query->fetchAll();
-        }
-        $companies = $this->invoiceReceiverCompanies;
-        foreach ($companies as $company) {
-            if ((int) $company['id'] === $issuerId && (int) $company['tipo_rel'] === 1) {
-                return null;
-            }
-        }
-        return array_values(array_unique(array_filter(
-            array_column($companies, 'rfc'),
-            static fn (string $rfc): bool => $rfc !== ''
-        )));
     }
 
     public function canIssue(int $companyId): bool
