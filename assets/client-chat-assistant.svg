@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="80 80 1092 1092">
+  <title>Asistente de Sistema 14</title>
+  <defs>
+    <linearGradient id="frame" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#ffad12"/>
+      <stop offset="1" stop-color="#ff6300"/>
+    </linearGradient>
+    <linearGradient id="shell" gradientUnits="userSpaceOnUse" x1="344" x2="904" y1="0" y2="0">
+      <stop stop-color="#ffac13"/>
+      <stop offset=".5" stop-color="#ffaf13"/>
+      <stop offset=".5" stop-color="#ff8509"/>
+      <stop offset="1" stop-color="#ff6a00"/>
+    </linearGradient>
+    <linearGradient id="accessories" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#ffab14"/>
+      <stop offset="1" stop-color="#ff7100"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="101" width="1051" height="1051" rx="249" fill="#080808" stroke="url(#frame)" stroke-width="33"/>
+  <g fill="url(#accessories)">
+    <path d="M614 281v-49a44 44 0 1 1 27 0v49z"/>
+    <path d="M332 419c-31 3-54 25-54 58v70c0 34 23 60 55 62-5-21-6-41-6-61v-72c0-19 1-38 5-57z"/>
+    <path d="M915 419c31 3 54 25 54 58v70c0 34-23 60-55 62 5-21 6-41 6-61v-72c0-19-1-38-5-57z"/>
+    <path d="M389 701c-65 6-124 83-124 136 0 20 33 48 76 70v-99c0-42 17-80 48-107z"/>
+    <path d="M858 701c65 6 123 83 123 136 0 20-34 48-78 70v-99c0-42-16-80-45-107z"/>
+  </g>
+  <path fill="url(#shell)" d="M344 484c0-112 86-203 204-203h151c118 0 205 91 205 203v72c0 68-50 114-118 114H462c-68 0-118-46-118-114z"/>
+  <path fill="#080808" d="M375 470c12-70 53-107 121-107h255c68 0 109 37 121 107-27-58-64-83-130-83H505c-66 0-103 25-130 83z"/>
+  <path fill="#080808" d="M389 532c0-63 46-116 112-116h246c66 0 112 53 112 116 0 47-29 79-75 79H464c-46 0-75-32-75-79z"/>
+  <path fill="none" stroke="#fff" stroke-linecap="round" stroke-width="20" d="M466 525c19-47 81-49 100 0m121 0c19-47 81-49 100 0"/>
+  <path fill="url(#shell)" d="M364 810c0-67 44-120 115-120h290c71 0 115 53 115 120v99c0 57-62 102-179 160-42 21-69 33-81 39-12 0-39-12-81-33-117-58-179-109-179-166z"/>
+  <path fill="#080808" d="M413 814l97-97h104v316H510V814zm220-97h95v125h17V717h11v125h32v88h-32v103h-11V930H633z"/>
+</svg>

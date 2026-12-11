@@ -108,6 +108,9 @@ final class ClientChatService
         $filters = [];
         if (preg_match('/\bhoy\b/u', $normalized)) {
             $filters['desde'] = $filters['hasta'] = $today->format('Y-m-d');
+        } elseif (preg_match('/\besta semana\b/u', $normalized)) {
+            $filters['desde'] = $today->modify('monday this week')->format('Y-m-d');
+            $filters['hasta'] = $today->format('Y-m-d');
         } elseif (preg_match('/recientemente|ultimos dias/u', $normalized)) {
             $filters['desde'] = $today->modify('-6 days')->format('Y-m-d');
             $filters['hasta'] = $today->format('Y-m-d');

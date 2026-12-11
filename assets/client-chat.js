@@ -4,9 +4,15 @@
     if (!dialog || !opener) return;
 
     const find = (selector) => dialog.querySelector(selector);
+    const history = find('.client-chat-history');
     const threads = find('[data-chat-threads]');
+    const newThread = find('[data-chat-new]');
+    const threadTitle = find('[data-chat-thread-title]');
     const moreThreads = find('[data-chat-more-threads]');
+    const scroll = find('.client-chat-scroll');
     const log = find('.client-chat-log');
+    const empty = find('[data-chat-empty]');
+    const suggestions = empty.querySelectorAll('[data-chat-suggestion]');
     const form = find('.client-chat-form');
     const input = form.querySelector('textarea');
     const status = find('[data-chat-status]');
@@ -24,6 +30,8 @@
     let reviewed = false;
     let busy = false;
     let pending = null;
+    const smallScreen = window.matchMedia('(max-width: 650px)');
+    if (smallScreen.matches) history.open = false;
 
     const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
         (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -45,20 +53,28 @@
     }
 
     function controls() {
-        threads.disabled = busy || pending !== null;
-        moreThreads.disabled = busy || pending !== null;
-        form.querySelector('button').disabled = busy || closed || pending !== null;
+        const locked = busy || pending !== null;
+        const threadButtons = threads.querySelectorAll('[data-chat-thread]');
+        for (const button of threadButtons) {
+            button.disabled = locked;
+            button.setAttribute('aria-current', String(button.dataset.chatThread === threadId));
+        }
+        newThread.disabled = locked;
+        moreThreads.disabled = locked;
+        form.querySelector('button').disabled = locked || closed;
+        suggestions.forEach((button) => { button.disabled = locked || closed; });
         input.disabled = closed;
         closeThread.hidden = !threadId || closed;
-        closeThread.disabled = busy || pending !== null;
+        closeThread.disabled = locked;
         reviewThread.hidden = !threadId || !reviewAvailable || reviewed;
-        reviewThread.disabled = busy || pending !== null;
+        reviewThread.disabled = locked;
         older.disabled = busy;
         retry.hidden = busy || pending === null;
         editRetry.hidden = retry.hidden;
     }
 
     function render(scrollToEnd = true) {
+        empty.hidden = messages.length > 0 || closed;
         log.replaceChildren();
         for (const message of messages) {
             const entry = document.createElement('article');
@@ -67,43 +83,49 @@
             const label = document.createElement('strong');
             label.textContent = message.rol === 'usuario' ? 'Tú' : 'Asistente';
             entry.append(label);
+            const body = document.createElement('p');
             const content = String(message.contenido);
             if (message.rol === 'usuario') {
-                entry.append(content);
+                body.append(content);
             } else {
                 const links = /\[(PDF|XML)\]\((\?chat=download&tipo=(?:invoice|complement)_(?:pdf|xml)&id=\d+)\)/g;
                 let cursor = 0;
                 for (const match of content.matchAll(links)) {
-                    entry.append(content.slice(cursor, match.index));
+                    body.append(content.slice(cursor, match.index));
                     const link = document.createElement('a');
                     link.href = match[2];
                     link.textContent = match[1];
-                    entry.append(link);
+                    body.append(link);
                     cursor = match.index + match[0].length;
                 }
-                entry.append(content.slice(cursor));
+                body.append(content.slice(cursor));
             }
+            entry.append(body);
             log.append(entry);
         }
-        if (scrollToEnd) log.scrollTop = log.scrollHeight;
+        if (scrollToEnd) scroll.scrollTop = scroll.scrollHeight;
         controls();
     }
 
     async function list(reset) {
         const result = await api('list', {offset: reset ? 0 : offset});
         if (reset) {
-            threads.replaceChildren(new Option('Nueva conversación', ''));
+            threads.replaceChildren();
             offset = 0;
         }
+        const knownIds = new Set(Array.from(threads.querySelectorAll('[data-chat-thread]'), (button) => button.dataset.chatThread));
         for (const thread of result.conversaciones) {
-            if (![...threads.options].some((option) => option.value === String(thread.id))) {
-                threads.add(new Option(thread.titulo || 'Nueva conversación', thread.id));
-            }
+            const id = String(thread.id);
+            if (knownIds.has(id)) continue;
+            const item = document.createElement('li');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.chatThread = id;
+            button.textContent = thread.titulo || 'Nueva conversación';
+            item.append(button);
+            threads.append(item);
+            knownIds.add(id);
         }
-        if (threadId && ![...threads.options].some((option) => option.value === threadId)) {
-            threads.add(new Option('Conversación actual', threadId));
-        }
-        threads.value = threadId;
         offset += result.conversaciones.length;
         moreThreads.hidden = !result.hay_mas;
         reviewAvailable = result.revision_disponible;
@@ -111,6 +133,7 @@
 
     function changeThread(thread, id) {
         threadId = id;
+        threadTitle.textContent = thread?.conversacion.titulo || 'Nueva conversación';
         messages = thread?.mensajes || [];
         closed = Boolean(thread?.conversacion.cerrado_en);
         reviewed = Number(thread?.conversacion.revision) === 1;
@@ -121,14 +144,18 @@
     async function run(task, loading = '') {
         if (busy) return;
         busy = true;
+        if (loading) dialog.dataset.working = 'true';
+        delete status.dataset.error;
         status.textContent = loading;
         controls();
         try {
             await task();
             status.textContent = '';
         } catch (error) {
+            status.dataset.error = 'true';
             status.textContent = error.message || 'No fue posible completar la solicitud.';
         } finally {
+            delete dialog.dataset.working;
             busy = false;
             controls();
         }
@@ -142,6 +169,8 @@
             }
             const result = await api('send', {id: threadId, solicitud: pending.sendId, mensaje: pending.text}, true);
             pending = null;
+            delete dialog.dataset.working;
+            status.textContent = '';
             changeThread(result, threadId);
             await list(true);
         }, 'Consultando con sistema 14');
@@ -155,22 +184,31 @@
     });
     find('[data-chat-dismiss]').addEventListener('click', () => dialog.close());
     moreThreads.addEventListener('click', () => run(() => list(false)));
-    threads.addEventListener('change', () => run(async () => {
-        const selected = threads.value;
-        try {
-            changeThread(selected ? await api('thread', {id: selected}) : null, selected);
-            input.focus();
-        } finally {
-            threads.value = threadId;
-        }
-    }));
+    newThread.addEventListener('click', () => {
+        changeThread(null, '');
+        input.value = '';
+        status.textContent = '';
+        if (smallScreen.matches) history.open = false;
+        input.focus();
+    });
+    threads.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-chat-thread]');
+        if (!button || button.disabled || button.dataset.chatThread === threadId) return;
+        run(async () => {
+            const selected = button.dataset.chatThread;
+            changeThread(await api('thread', {id: selected}), selected);
+            input.value = '';
+            if (smallScreen.matches) history.open = false;
+            (closed ? scroll : input).focus();
+        });
+    });
     older.addEventListener('click', () => run(async () => {
-        const top = log.scrollHeight - log.scrollTop;
+        const top = scroll.scrollHeight - scroll.scrollTop;
         const result = await api('thread', {id: threadId, antes: messages[0].id});
         messages = [...result.mensajes, ...messages];
         older.hidden = !result.hay_mas;
         render(false);
-        log.scrollTop = log.scrollHeight - top;
+        scroll.scrollTop = scroll.scrollHeight - top;
     }));
     closeThread.addEventListener('click', () => run(async () => {
         changeThread(await api('close', {id: threadId}, true), threadId);
@@ -188,6 +226,12 @@
         });
     });
     retry.addEventListener('click', send);
+    suggestions.forEach((button) => button.addEventListener('click', () => {
+        input.value = button.dataset.chatSuggestion;
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+        if (button.hasAttribute('data-chat-submit-suggestion')) form.requestSubmit();
+    }));
     editRetry.addEventListener('click', () => {
         input.value = pending.text;
         pending = null;
