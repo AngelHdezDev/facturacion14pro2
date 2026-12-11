@@ -270,13 +270,8 @@
                 $paymentMethodCode = strtoupper(trim((string) $row['method_code']));
                 $isSettled = (int) $row['is_settled'] === 1;
                 $invoiceDate = substr(trim((string) $row['fecha']), 0, 10);
-                $invoiceStampDate = substr(trim((string) $row['fecha_timbrado']), 0, 10);
-                $usesHistoricalStatus = $invoiceStamped && (int) $row['method_id'] !== 23
-                    && $invoiceStampDate !== '' && $invoiceStampDate !== '0000-00-00'
-                    && $invoiceStampDate < App\InvoiceRepository::HISTORICAL_STATUS_CUTOFF;
-                $showSettledStatus = $isSettled || $usesHistoricalStatus;
                 $highlightUnpaidPue = false;
-                if (!$invoicePendingOnly && $invoiceStamped && $paymentMethodCode === 'PUE' && !$showSettledStatus
+                if (!$invoicePendingOnly && $invoiceStamped && $paymentMethodCode === 'PUE' && !$isSettled
                     && (float) $row['saldo_pendiente'] > 0 && $invoiceDate < $invoiceMonthStart) {
                     $parsedInvoiceDate = DateTimeImmutable::createFromFormat('!Y-m-d', $invoiceDate);
                     $highlightUnpaidPue = $parsedInvoiceDate !== false && $parsedInvoiceDate->format('Y-m-d') === $invoiceDate;
@@ -318,8 +313,8 @@
                     </td>
                     <?php if (!$invoicePendingOnly): ?>
                         <td>
-                            <span class="operation-badge invoice-status <?= $showSettledStatus ? 'invoice-status-settled' : 'invoice-status-unsettled' ?>"><?= $showSettledStatus ? 'Liquidada' : 'No liquidada' ?></span>
-                            <?php if (!$showSettledStatus && $paymentMethodCode !== 'PUE'): ?>
+                            <span class="operation-badge invoice-status <?= $isSettled ? 'invoice-status-settled' : 'invoice-status-unsettled' ?>"><?= $isSettled ? 'Liquidada' : 'No liquidada' ?></span>
+                            <?php if (!$isSettled && $paymentMethodCode !== 'PUE'): ?>
                                 <span class="movement-cell-secondary"><?= e(report_value($row['saldo_pendiente'], 'money')) ?></span>
                             <?php endif; ?>
                             <?php $invoicePaymentCount = (int) $row['cantidad_pagos']; ?>
@@ -342,7 +337,7 @@
                                 <?php if ((int) $row['has_visible_complements'] === 1): ?>
                                     <a class="button compact" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Complementos asociados</a>
                                 <?php endif; ?>
-                                <?php if ($paymentMethodCode === 'PUE' && !$showSettledStatus && $clientPortal->canIssue((int) $row['company_id'])): ?>
+                                <?php if ($paymentMethodCode === 'PUE' && !$isSettled && $clientPortal->canIssue((int) $row['company_id'])): ?>
                                     <form method="post" action="<?= e($invoiceLiquidationUrl) ?>" data-confirm-sweetalert
                                           data-confirm="Al liquidar este movimiento debes de estar muy seguro porque tendra consecuencias contables"
                                           data-confirm-title="Liquidar factura" data-confirm-accept="Sí, liquidar">

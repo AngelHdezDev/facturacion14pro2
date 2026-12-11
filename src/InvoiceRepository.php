@@ -88,8 +88,12 @@ final class InvoiceRepository
         $paymentSql = null;
         if ($paymentStatus !== '' && $pendingStampOnly !== true) {
             $paymentSql = $this->paymentBalanceSql();
-            $where .= ' AND (' . $paymentSql['state'] . ') = :payment_status';
-            $params['payment_status'] = $paymentStatus;
+            if ($paymentStatus === 'no_payments') {
+                $where .= ' AND NOT (' . $paymentSql['settled'] . ')';
+            } else {
+                $where .= ' AND (' . $paymentSql['state'] . ') = :payment_status';
+                $params['payment_status'] = $paymentStatus;
+            }
         }
         return [$where, $params, $paymentSql];
     }
@@ -211,9 +215,12 @@ final class InvoiceRepository
             WHERE rel_pago.id_factura = f.id{$paymentScope})";
         $markedPuePayment = "(COALESCE(f.pagada_marca, 0) = 1 AND " . self::PUE_METHOD
             . " AND TRIM(COALESCE(f.uuid, '')) <> '')";
-        $settled = "CASE WHEN f.metodo_pago = 2 THEN ABS({$difference}) <= " . self::SETTLEMENT_TOLERANCE
+        $paid = "CASE WHEN f.metodo_pago = 2 THEN ABS({$difference}) <= " . self::SETTLEMENT_TOLERANCE
             . " ELSE (COALESCE({$paymentId}, 0) > 0 OR {$linkedPayment} OR {$markedPuePayment}) END";
-        $balance = "CASE WHEN ({$settled}) THEN 0 WHEN f.metodo_pago = 2 THEN {$difference}
+        $historical = "TRIM(COALESCE(f.uuid, '')) <> '' AND COALESCE(f.metodo_pago, 0) <> 23
+            AND f.fecha_timbrado >= '1000-01-01' AND f.fecha_timbrado < '" . self::HISTORICAL_STATUS_CUTOFF . "'";
+        $settled = "(CASE WHEN {$historical} THEN 1 ELSE ({$paid}) END)";
+        $balance = "CASE WHEN ({$paid}) THEN 0 WHEN f.metodo_pago = 2 THEN {$difference}
             ELSE COALESCE(f.total_iva, 0) END";
         $state = "CASE WHEN ({$settled}) THEN 'settled'
             WHEN f.metodo_pago = 2 AND COALESCE(pagos_factura.total_pagado, 0) > 0 THEN 'pending'
