@@ -82,12 +82,6 @@ final class PaymentComplementRepository
         return (int) $query->fetchColumn();
     }
 
-    public function hasHistory(): bool
-    {
-        $scope = $this->portal?->scope('fc.nombre', 'fc.razon') ?? '';
-        return $this->pdo->query('SELECT 1 FROM facturas_complementos fc WHERE 1 = 1' . $scope . ' LIMIT 1')->fetchColumn() !== false;
-    }
-
     public function paginate(
         string $search,
         int $page,
@@ -170,7 +164,8 @@ final class PaymentComplementRepository
         $companies = $this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll();
         $clientId ??= $this->portal?->walletId;
         if ($clientId !== null) {
-            $eligible = array_flip($this->companyIdsWithAvailableInvoices($clientId, array_column($companies, 'id'), $movementAmount));
+            $allowed = $this->issuersAllowedToCreate($clientId, array_column($companies, 'id'));
+            $eligible = array_flip($this->companyIdsWithAvailableInvoices($clientId, $allowed, $movementAmount));
             $companies = array_values(array_filter($companies, static fn (array $company): bool => isset($eligible[(int) $company['id']])));
         }
         return [
@@ -207,18 +202,19 @@ final class PaymentComplementRepository
         return array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
     }
 
-    public function hasAvailableDepositForPendingInvoices(int $clientId): bool
+    private function issuersAllowedToCreate(int $clientId, array $companyIds): array
     {
-        $companyIds = $this->portal === null ? $this->pdo->query('SELECT id FROM empresas')->fetchAll(PDO::FETCH_COLUMN)
-            : array_column($this->portal->companiesInContext(), 'id');
-        $pendingCompanyIds = $this->companyIdsWithAvailableInvoices($clientId, $companyIds);
-        if ($pendingCompanyIds === []) {
-            return false;
+        if ($companyIds === [] || $this->portal === null) {
+            return $companyIds;
         }
-        $query = $this->pdo->prepare('SELECT 1' . self::AVAILABLE_PAYMENT_SOURCE
-            . ' AND e.id IN (' . implode(', ', $pendingCompanyIds) . ') LIMIT 1');
+        $this->portal->assertWallet($clientId);
+        $ids = implode(', ', array_map('intval', $companyIds));
+        $owned = $this->portal->ownedCompanyCondition('issuer.id');
+        $query = $this->pdo->prepare("SELECT issuer.id FROM empresas issuer
+            WHERE issuer.id IN ({$ids}) AND ({$owned} OR issuer.id IN (
+                SELECT e.id" . self::AVAILABLE_PAYMENT_SOURCE . '))');
         $query->execute(['client' => (string) $clientId, 'bank_month_start' => date('Y-m-01')]);
-        return $query->fetchColumn() !== false;
+        return array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
     }
 
     public function receivers(int $clientId, int $companyId = 0, ?float $movementAmount = null): array
@@ -583,6 +579,9 @@ final class PaymentComplementRepository
                 if ($paymentMaximum <= 0) {
                     throw new RuntimeException('El monto del movimiento ya fue aplicado por completo en otros complementos.');
                 }
+            }
+            if ($this->issuersAllowedToCreate($clientId, [$companyId]) === []) {
+                throw new RuntimeException('Para hacer un complemento de esta emisora debe haber un depósito disponible sin documento asociado en tu cartera.');
             }
 
             $invoiceQuery = $this->pdo->prepare('SELECT id, uuid, serie, folio, total_iva, nombre,

@@ -11817,15 +11817,6 @@ main::before {
     cursor: not-allowed;
 }
 
-.portal-module-action-hint {
-    display: inline-flex;
-    cursor: not-allowed;
-}
-
-.portal-module-action-hint > .button:disabled {
-    pointer-events: none;
-}
-
 .portal-module-title {
     display: flex;
     align-items: center;

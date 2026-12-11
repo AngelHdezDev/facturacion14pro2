@@ -27,6 +27,22 @@ La cuenta del portal necesita `SELECT` en las fuentes de facturación, cartera y
 - `DEEPSEEK_API_KEY` habilita la interpretación de preguntas abiertas con el modelo Flash. Las búsquedas directas y el formato de las respuestas se resuelven en PHP.
 - `S14_CHAT_REVIEW_WEBHOOK_URL` habilita **Enviar a revisión**. Configura un destino HTTPS autorizado que valide el origen `portal-clientes`, deduplique por `Idempotency-Key` y aplique sus permisos al leer la conversación.
 
+### Chat de Sistema 14 en iframe
+
+Para que el botón de los clientes con una cartera asignada abra el iframe, configura en el servidor de Facturación 14:
+
+```dotenv
+S14_CHAT_IFRAME_URL=https://sistema14.ejemplo.com/?chat_iframe=1
+S14_CHAT_PORTAL_ORIGIN=https://clientes.ejemplo.com
+S14_CHAT_IFRAME_API_KEY=
+```
+
+Genera la API key con `bin2hex(random_bytes(32))` y configura el mismo valor en el servidor de Sistema 14. Usa el origen público exacto del portal, con el puerto cuando corresponda. Las URL deben usar HTTPS fuera de loopback. En Laragon, la base indicada para Sistema 14 es `http://localhost/proyec_14/proyect_14/?chat_iframe=1`.
+
+Con Apache, la ruta `GET /api/chat-ticket` se publica bajo la carpeta del portal. En otros servidores, configura esa ruta para que ejecute `index.php?chat_ticket=1`. El portal envía a Sistema 14 únicamente el ID de usuario de la sesión y el origen configurado. Sistema 14 valida la cuenta y su cartera y emite el ticket. El navegador lo entrega al iframe mediante `postMessage`. La CSP permite cargar el iframe desde el origen configurado.
+
+El historial del iframe lo gestiona Sistema 14. Los roles Administrador y Administrador B conservan el chat local. El chat local también se usa para clientes cuando la configuración del iframe está incompleta.
+
 ## Carga de documentos de proveedor
 
 Envía `POST index.php?provider_document=upload` con `multipart/form-data`. Incluye el archivo en `provider_document` y el token del formulario en `csrf_token`, junto con la cookie de sesión del portal. Se admiten PDF, JPG y PNG de hasta 10 MB.

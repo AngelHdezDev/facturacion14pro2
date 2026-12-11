@@ -7,7 +7,8 @@ $providerUploadApi = $providerOperation === 'upload' && count($_GET) === 1;
 $providerAutomationApi = in_array($providerOperation, ['download', 'delete', 'public-download'], true);
 $providerInvoiceJson = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json'
     && in_array($_GET['invoice'] ?? '', ['create', 'edit'], true) && ($_POST['action'] ?? '') === 'provider_upload';
-$jsonRequest = $providerUploadApi || $providerInvoiceJson || $providerAutomationApi || isset($_GET['chat']) || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status'])
+$chatTicketRequest = isset($_GET['chat_ticket']);
+$jsonRequest = $providerUploadApi || $providerInvoiceJson || $providerAutomationApi || $chatTicketRequest || isset($_GET['chat']) || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status'])
     || (isset($_GET['data']) && (isset($_GET['invoice']) || isset($_GET['complement'])));
 if ($jsonRequest) {
     ini_set('display_errors', '0');
@@ -16,7 +17,8 @@ try {
     require_once __DIR__ . '/src/bootstrap.php';
     require_once __DIR__ . '/src/auth.php';
     require_once __DIR__ . '/src/webauthn.php';
-    send_security_headers();
+    $chatIframe = App\ClientChatIframe::configured();
+    send_security_headers($chatIframe?->frameOrigin);
     if ($providerAutomationApi) {
         require_once __DIR__ . '/src/provider_document_api.php';
         session_write_close();
@@ -33,6 +35,9 @@ try {
     header('Cache-Control: no-store');
     echo json_encode(['ok' => false, 'message' => 'El servidor no pudo iniciar la solicitud.'], JSON_UNESCAPED_UNICODE);
     exit;
+}
+if ($chatTicketRequest) {
+    App\ClientChatIframe::handleTicket($chatIframe);
 }
 if (isset($_GET['chat'])) {
     require_once APP_ROOT . '/src/client-chat.php';
@@ -96,6 +101,8 @@ if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 $isAdministrator = App\ClientPortalAccess::isAdministratorRole((string) (current_user()['type'] ?? ''));
 $hasWallet = $clientPortal->walletId > 0;
+$useChatIframe = $hasWallet && $chatIframe !== null
+    && App\ClientChatIframe::isClient((string) (current_user()['type'] ?? ''));
 $administratorHome = $isAdministrator && $_SERVER['REQUEST_METHOD'] === 'GET'
     && $_GET === ['invoice' => 'list'];
 if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
@@ -966,23 +973,13 @@ $pageTitle = match (true) {
     default => $movement['label'] ?? $movements['asignados']['label'],
 };
 $prefacturaCount = null;
-$hasComplementHistory = $showNewComplement = false;
-if ($hasWallet && !$companyModule && $invoiceView !== 'provider-upload') {
+$showNewComplement = $hasWallet && $complementView === 'list';
+if ($hasWallet && $invoiceView === 'create') {
     $navigationPortal = $movementCompanyId === null ? $clientPortal : App\ClientPortalAccess::load(
         db(), current_operator_id(), (int) ($_SESSION['portal_company_id'] ?? 0)
     );
-    $complementNavigation = $movementCompanyId === null ? payment_complement_repository()
-        : new App\PaymentComplementRepository(db(), $navigationPortal);
-    if ($complementView !== 'list') {
-        $hasComplementHistory = $complementNavigation->hasHistory();
-    }
-    if ($complementView === 'list' || (!$hasComplementHistory && $complementView !== 'create')) {
-        $showNewComplement = $complementNavigation->hasAvailableDepositForPendingInvoices($navigationPortal->walletId);
-    }
-    if ($invoiceView === 'create') {
-        $invoiceListRepository = $movementCompanyId === null ? invoice_repository() : new App\InvoiceRepository(db(), $navigationPortal);
-        $prefacturaCount = $invoiceListRepository->countPendingStamp('', '', '');
-    }
+    $invoiceListRepository = $movementCompanyId === null ? invoice_repository() : new App\InvoiceRepository(db(), $navigationPortal);
+    $prefacturaCount = $invoiceListRepository->countPendingStamp('', '', '');
 }
 $captureMovementId = $movementKey === 'asignados' ? filter_var($_GET['capture_movement'] ?? null, FILTER_VALIDATE_INT) : false;
 $captureReturnQuery = $captureMovementId > 0 ? array_intersect_key($_GET, array_flip([
@@ -1039,14 +1036,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
                 <?php if ($prefacturaCount !== null): ?><a class="button" href="?invoice=list&amp;pending=1">Ver prefacturas (<?= number_format($prefacturaCount) ?>)</a><?php endif; ?>
                 <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Documento desde movimiento</a><?php endif; ?>
-                <?php if ($complementView !== 'list'): ?>
-                    <?php if ($hasComplementHistory): ?>
-                        <a class="button" href="?complement=list">Complementos de pago</a>
-                    <?php else: ?>
-                        <span class="portal-module-action-hint" title="No hay complementos de pago en esta cartera">
-                            <button type="button" class="button" disabled>Complementos de pago</button>
-                        </span>
-                    <?php endif; ?>
+                <?php if ($hasWallet && $complementView !== 'list'): ?>
+                    <a class="button" href="?complement=list">Complementos de pago</a>
                 <?php endif; ?>
                 <?php if ($movementReturnUrl === null && !$showInvoiceFromMovement && $hasWallet && $movementKey !== 'asignados'): ?>
                     <a class="button" href="?movement=asignados"><?= e($movements['asignados']['label']) ?></a>
@@ -1224,7 +1215,8 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
 <?php if ($hasWallet): ?>
     <?php require APP_ROOT . '/views/client-chat.php'; ?>
-    <script src="assets/client-chat.js?v=<?= e(filemtime(APP_ROOT . '/assets/client-chat.js')) ?>"></script>
+    <?php $chatScript = $useChatIframe ? 'assets/client-chat-iframe.js' : 'assets/client-chat.js'; ?>
+    <script src="<?= e($chatScript) ?>?v=<?= e(filemtime(APP_ROOT . '/' . $chatScript)) ?>"></script>
 <?php endif; ?>
 </body>
 </html>

@@ -557,7 +557,7 @@ function csp_nonce(): string
     return $nonce ??= base64_encode(random_bytes(18));
 }
 
-function send_security_headers(): void
+function send_security_headers(?string $chatFrameOrigin = null): void
 {
     if (headers_sent()) {
         return;
@@ -573,5 +573,6 @@ function send_security_headers(): void
         || (string) ($_SERVER['SERVER_PORT'] ?? '') === '443') {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
     }
-    header('Content-Security-Policy: default-src \'self\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'none\'; object-src \'none\'; img-src \'self\' data: https://sistema14.com; style-src \'self\' \'unsafe-inline\'; script-src \'self\' \'nonce-' . csp_nonce() . '\'; connect-src \'self\'');
+    $framePolicy = $chatFrameOrigin === null ? '' : "; frame-src 'self' " . $chatFrameOrigin;
+    header('Content-Security-Policy: default-src \'self\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'none\'; object-src \'none\'; img-src \'self\' data: https://sistema14.com; style-src \'self\' \'unsafe-inline\'; script-src \'self\' \'nonce-' . csp_nonce() . '\'; connect-src \'self\'' . $framePolicy);
 }

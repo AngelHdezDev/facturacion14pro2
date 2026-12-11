@@ -5,6 +5,22 @@
         <path d="M21 15a3 3 0 0 1-3 3H9l-6 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3zM7 8h10M7 12h7"/>
     </svg>
 </button>
+<?php if ($useChatIframe ?? false): ?>
+<dialog id="client-chat" class="client-chat client-chat-embed"
+    aria-label="Asistente de consultas de Sistema 14"
+    data-chat-iframe-url="<?= e($chatIframe->url) ?>"
+    data-chat-portal-origin="<?= e($chatIframe->portalOrigin) ?>"
+    data-chat-ticket-url="<?= e(app_url('api/chat-ticket')) ?>">
+    <div class="client-chat-embed-bar">
+        <button type="button" class="button compact" data-chat-dismiss>Cerrar</button>
+    </div>
+    <div class="client-chat-embed-body" data-chat-frame-slot></div>
+    <div class="client-chat-embed-feedback" data-chat-frame-feedback>
+        <p role="status" data-chat-frame-status></p>
+        <button type="button" class="button" data-chat-frame-retry hidden>Reintentar</button>
+    </div>
+</dialog>
+<?php else: ?>
 <dialog id="client-chat" class="client-chat" aria-labelledby="client-chat-title" data-token="<?= e(csrf_token()) ?>">
     <header class="client-chat-header">
         <div class="client-chat-brand">
@@ -75,3 +91,4 @@
         </div>
     </form>
 </dialog>
+<?php endif; ?>
