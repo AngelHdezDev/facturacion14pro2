@@ -1,6 +1,6 @@
 .client-chat-launcher {
     position: fixed;
-    left: calc(1rem + env(safe-area-inset-left, 0px));
+    right: calc(1rem + env(safe-area-inset-right, 0px));
     bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
     z-index: 20;
     display: grid;

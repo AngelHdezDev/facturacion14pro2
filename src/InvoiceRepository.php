@@ -323,8 +323,7 @@ final class InvoiceRepository
         $this->portal?->assertWallet($clientId);
         $this->portal?->assertCompanyInContext($companyId);
         $company = 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)';
-        $query = $this->pdo->prepare("SELECT p.id, ABS(p.monto) AS amount, e.razon AS empresa,
-                DATE(COALESCE(NULLIF(p.fecha_banco, ''), p.fecha_operacion, p.fecha_asignacion, p.fecha_captura)) AS payment_date
+        $query = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, ABS(p.monto) AS amount
             FROM pagos p
             LEFT JOIN captura ca ON ca.id = p.id_captura
             INNER JOIN empresas e ON e.id = {$company}
@@ -377,6 +376,7 @@ final class InvoiceRepository
 
         return [
             'id' => (int) $payment['id'],
+            'tipo_movimiento' => (string) $payment['tipo_movimiento'],
             'amount' => round(abs((float) $payment['monto']), 2),
             'client_id' => (int) $payment['client_id'],
             'company_id' => (int) $payment['company_id'],
