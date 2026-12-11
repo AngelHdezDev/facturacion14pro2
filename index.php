@@ -966,18 +966,18 @@ $pageTitle = match (true) {
     default => $movement['label'] ?? $movements['asignados']['label'],
 };
 $prefacturaCount = null;
-$showComplementsLink = $showNewComplement = false;
+$hasComplementHistory = $showNewComplement = false;
 if ($hasWallet && !$companyModule && $invoiceView !== 'provider-upload') {
     $navigationPortal = $movementCompanyId === null ? $clientPortal : App\ClientPortalAccess::load(
         db(), current_operator_id(), (int) ($_SESSION['portal_company_id'] ?? 0)
     );
     $complementNavigation = $movementCompanyId === null ? payment_complement_repository()
         : new App\PaymentComplementRepository(db(), $navigationPortal);
-    if ($complementView === 'list') {
+    if ($complementView !== 'list') {
+        $hasComplementHistory = $complementNavigation->hasHistory();
+    }
+    if ($complementView === 'list' || (!$hasComplementHistory && $complementView !== 'create')) {
         $showNewComplement = $complementNavigation->hasAvailableDepositForPendingInvoices($navigationPortal->walletId);
-    } else {
-        $showComplementsLink = $complementNavigation->hasHistory()
-            || $complementNavigation->hasAvailableDepositForPendingInvoices($navigationPortal->walletId);
     }
     if ($invoiceView === 'create') {
         $invoiceListRepository = $movementCompanyId === null ? invoice_repository() : new App\InvoiceRepository(db(), $navigationPortal);
@@ -1039,13 +1039,22 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
                 <?php if ($prefacturaCount !== null): ?><a class="button" href="?invoice=list&amp;pending=1">Ver prefacturas (<?= number_format($prefacturaCount) ?>)</a><?php endif; ?>
                 <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Documento desde movimiento</a><?php endif; ?>
-                <?php if ($showComplementsLink): ?><a class="button" href="?complement=list">Complementos de pago</a><?php endif; ?>
+                <?php if ($complementView !== 'list'): ?>
+                    <?php if ($hasComplementHistory): ?>
+                        <a class="button" href="?complement=list">Complementos de pago</a>
+                    <?php else: ?>
+                        <span class="portal-module-action-hint" title="No hay complementos de pago en esta cartera">
+                            <button type="button" class="button" disabled>Complementos de pago</button>
+                        </span>
+                    <?php endif; ?>
+                <?php endif; ?>
                 <?php if ($movementReturnUrl === null && !$showInvoiceFromMovement && $hasWallet && $movementKey !== 'asignados'): ?>
                     <a class="button" href="?movement=asignados"><?= e($movements['asignados']['label']) ?></a>
                 <?php endif; ?>
                 <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
                     <a class="button primary" href="?invoice=create">+ Nueva factura</a>
-                <?php elseif ($showNewComplement): ?>
+                <?php endif; ?>
+                <?php if ($showNewComplement): ?>
                     <a class="button primary" href="?complement=create">+ Nuevo complemento de pago</a>
                 <?php endif; ?>
             </nav>

@@ -11795,20 +11795,35 @@ main::before {
     letter-spacing: -0.02em;
 }
 
-.portal-module-actions > .button {
+.portal-module-actions .button {
     min-height: 38px;
     padding: 8px 15px;
     font-size: 13px;
 }
 
-.portal-module-actions > .button:not(.primary) {
+.portal-module-actions .button:not(.primary) {
     border-color: transparent;
     background: #e5e9ec;
     color: #435a73;
 }
 
-.portal-module-actions > .button:not(.primary):hover {
+.portal-module-actions .button:not(.primary):not(:disabled):hover {
     background: #dbe2e8;
+}
+
+.portal-module-actions .button:disabled {
+    background: #eef0f2;
+    color: var(--color-muted);
+    cursor: not-allowed;
+}
+
+.portal-module-action-hint {
+    display: inline-flex;
+    cursor: not-allowed;
+}
+
+.portal-module-action-hint > .button:disabled {
+    pointer-events: none;
 }
 
 .portal-module-title {
