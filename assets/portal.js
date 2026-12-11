@@ -489,7 +489,8 @@
             uploadSubmit.disabled = true;
             if (closeProviderDialog) closeProviderDialog.disabled = true;
             try {
-                const response = await fetch(uploadForm.action, {
+                // El campo oculto "action" oculta la propiedad del formulario.
+                const response = await fetch(uploadForm.getAttribute('action'), {
                     method: 'POST', headers: {'Accept': 'application/json'}, body: new FormData(uploadForm),
                 });
                 const result = await response.json().catch(() => null);
@@ -2113,7 +2114,7 @@
         const confirmation = form.elements.namedItem('confirm_liquidation');
         button.disabled = true;
         try {
-            const response = await fetch(form.action, {
+            const response = await fetch(form.getAttribute('action'), {
                 method: 'POST', headers: {'Accept': 'application/json'}, body: new FormData(form),
             });
             const result = await response.json().catch(() => null);
