@@ -304,15 +304,19 @@ function payment_movement_options(array $movements): array
 {
     return array_map(static fn (array $movement): array => [
         'id' => (int) $movement['id'],
-        'label' => payment_movement_label((int) $movement['id'], (string) $movement['tipo_movimiento'], $movement['amount']),
+        'label' => payment_movement_label(
+            (int) $movement['id'], (string) $movement['tipo_movimiento'], $movement['amount'], $movement['bank_date'] ?? null
+        ),
     ], $movements);
 }
 
-function payment_movement_label(int $id, string $type, mixed $amount): string
+function payment_movement_label(int $id, string $type, mixed $amount, ?string $bankDate): string
 {
     $type = trim($type) ?: 'Movimiento';
     $type = strcasecmp($type, 'Deposito') === 0 ? 'Depósito' : $type;
-    return '#' . $id . ' · ' . $type . ' · ' . report_value($amount, 'money');
+    $label = '#' . $id . ' · ' . $type . ' · ' . report_value($amount, 'money');
+    $date = filter_date_value($bankDate);
+    return $date === '' ? $label : $label . ' · ' . implode('/', array_reverse(explode('-', $date)));
 }
 
 function xlsx_export_service(): XlsxExportService

@@ -309,7 +309,8 @@ final class PaymentComplementRepository
     {
         $this->portal?->assertWallet($clientId);
         $this->portal?->assertCompanyInContext($companyId);
-        $query = $this->pdo->prepare('SELECT p.id, p.tipo_movimiento, ABS(p.monto) AS amount' . self::AVAILABLE_PAYMENT_SOURCE
+        $query = $this->pdo->prepare('SELECT p.id, p.tipo_movimiento, ABS(p.monto) AS amount, '
+            . self::BANK_DATE . ' AS bank_date' . self::AVAILABLE_PAYMENT_SOURCE
             . ' AND e.id = :company ORDER BY p.id DESC');
         $query->execute(['client' => (string) $clientId, 'company' => $companyId, 'bank_month_start' => date('Y-m-01')]);
         return $query->fetchAll();
@@ -370,6 +371,7 @@ final class PaymentComplementRepository
         return [
             'id' => (int) $payment['id'],
             'tipo_movimiento' => (string) $payment['tipo_movimiento'],
+            'bank_date' => $payment['bank_date'],
             'client_id' => $clientId,
             'company_id' => $companyId,
             'cliente' => (string) $payment['cliente'],

@@ -323,7 +323,8 @@ final class InvoiceRepository
         $this->portal?->assertWallet($clientId);
         $this->portal?->assertCompanyInContext($companyId);
         $company = 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)';
-        $query = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, ABS(p.monto) AS amount
+        $query = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, ABS(p.monto) AS amount,
+                DATE(" . Movements::BANK_DATE_SQL . ") AS bank_date
             FROM pagos p
             LEFT JOIN captura ca ON ca.id = p.id_captura
             INNER JOIN empresas e ON e.id = {$company}
@@ -345,6 +346,7 @@ final class InvoiceRepository
         }
         $scope = $this->portal?->scope('p.nombre', 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)') ?? '';
         $query = $this->pdo->prepare("SELECT p.id, p.monto, p.tipo_movimiento, p.id_factura, p.id_factura_res,
+                DATE(" . Movements::BANK_DATE_SQL . ") AS bank_date,
                 CAST(p.nombre AS UNSIGNED) AS client_id,
                 CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED) AS company_id,
                 cl.nombre AS cliente, e.razon AS empresa
@@ -378,6 +380,7 @@ final class InvoiceRepository
             'id' => (int) $payment['id'],
             'tipo_movimiento' => (string) $payment['tipo_movimiento'],
             'amount' => round(abs((float) $payment['monto']), 2),
+            'bank_date' => $payment['bank_date'],
             'client_id' => (int) $payment['client_id'],
             'company_id' => (int) $payment['company_id'],
             'cliente' => (string) ($payment['cliente'] ?? ''),
