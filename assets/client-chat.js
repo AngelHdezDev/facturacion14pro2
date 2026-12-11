@@ -173,7 +173,7 @@
             status.textContent = '';
             changeThread(result, threadId);
             await list(true);
-        }, 'Consultando con sistema 14');
+        }, 'Consultando con facturacion14');
         if (!input.disabled && dialog.open) input.focus();
     }
 
