@@ -18,14 +18,6 @@ final class InvoiceRepository
     public const HISTORICAL_STATUS_CUTOFF = '2026-10-01';
     public const SETTLEMENT_TOLERANCE = 10;
     private const PUE_METHOD = "f.metodo_pago IN (SELECT id FROM metodos_pago WHERE UPPER(TRIM(clave)) = 'PUE')";
-    private const AVAILABLE_PAYMENT_QUERY = "FROM pagos p
-        LEFT JOIN captura ca ON ca.id = p.id_captura
-        INNER JOIN empresas e ON e.id = CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)
-        WHERE p.nombre = :client AND p.status = 'asignado'
-          AND TRIM(p.tipo_movimiento) NOT IN ('Abono por comisión', 'Retiro')
-          AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <= 0
-          AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
-              AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)";
 
     public function __construct(private readonly PDO $pdo, private readonly ?ClientPortalAccess $portal = null)
     {
@@ -307,11 +299,10 @@ final class InvoiceRepository
         return $normalized !== '' && is_numeric($normalized) ? (float) $normalized : null;
     }
 
-    public function formData(bool $creating = false): array
+    public function formData(): array
     {
         return [
-            'companies' => $creating ? $this->creationCompanies()
-                : ($this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll()),
+            'companies' => $this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll(),
             'clients' => $this->portal?->walletOptions() ?? $this->pdo->query('SELECT id, nombre FROM clientes WHERE COALESCE(activo, 1) = 1 ORDER BY nombre')->fetchAll(),
             'methods' => $this->pdo->query('SELECT id, clave, metodo_pago FROM metodos_pago ORDER BY id')->fetchAll(),
             'forms' => $this->pdo->query('SELECT id, clave, forma_pago FROM formas_pago ORDER BY clave')->fetchAll(),
@@ -320,36 +311,22 @@ final class InvoiceRepository
         ];
     }
 
-    private function creationCompanies(): array
-    {
-        if ($this->portal === null) {
-            return $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll();
-        }
-        $companies = $this->portal->companiesInContext();
-        if ($companies === [] || $this->portal->walletId <= 0) {
-            return [];
-        }
-
-        $query = $this->pdo->prepare('SELECT 1 ' . self::AVAILABLE_PAYMENT_QUERY . ' LIMIT 1');
-        $query->execute(['client' => (string) $this->portal->walletId]);
-        if ($query->fetchColumn() !== false) {
-            return $companies;
-        }
-
-        $owned = $this->portal->ownedCompanyCondition('e.id');
-        $inContext = $this->portal->companyCondition('e.id');
-        return $this->pdo->query("SELECT e.id, e.razon, e.rfc FROM empresas e
-            WHERE {$inContext} AND {$owned} ORDER BY e.razon, e.id")->fetchAll();
-    }
-
     public function availablePaymentMovements(int $clientId, int $companyId): array
     {
         $this->portal?->assertWallet($clientId);
         $this->portal?->assertCompanyInContext($companyId);
+        $company = 'CAST(COALESCE(ca.razon, p.empresa) AS UNSIGNED)';
         $query = $this->pdo->prepare("SELECT p.id, p.tipo_movimiento, ABS(p.monto) AS amount,
-                DATE(" . Movements::BANK_DATE_SQL . ") AS bank_date "
-            . self::AVAILABLE_PAYMENT_QUERY . "
-              AND e.id = :company
+                DATE(" . Movements::BANK_DATE_SQL . ") AS bank_date
+            FROM pagos p
+            LEFT JOIN captura ca ON ca.id = p.id_captura
+            INNER JOIN empresas e ON e.id = {$company}
+            WHERE p.nombre = :client AND p.status = 'asignado'
+              AND TRIM(p.tipo_movimiento) NOT IN ('Abono por comisión', 'Retiro')
+              AND p.banco NOT IN ('STP', '99') AND COALESCE(p.id_factura, 0) <= 0
+              AND NOT (TRIM(COALESCE(p.id_factura_res, '')) REGEXP '^[0-9]+$'
+                  AND CAST(TRIM(p.id_factura_res) AS UNSIGNED) > 0)
+              AND {$company} = :company
             ORDER BY p.id DESC");
         $query->execute(['client' => (string) $clientId, 'company' => $companyId]);
         return $query->fetchAll();
@@ -414,7 +391,7 @@ final class InvoiceRepository
         return $query->fetchAll();
     }
 
-    public function compatibleIssuerForReceiver(int $clientId, int $receiverId, ?array $companies = null): int
+    public function compatibleIssuerForReceiver(int $clientId, int $receiverId): int
     {
         if ($this->portal === null || $receiverId <= 0) {
             return 0;
@@ -426,7 +403,7 @@ final class InvoiceRepository
         if (!is_string($rfc) || $rfc === '') {
             return 0;
         }
-        $companies ??= $this->creationCompanies();
+        $companies = $this->portal->companiesInContext();
         return (int) ($companies[0]['id'] ?? 0);
     }
 
@@ -496,13 +473,6 @@ final class InvoiceRepository
 
     public function create(array $input, int $operatorId, ?int $movementCompanyId = null, ?int $movementPaymentId = null, bool $requireReceiver = false): int
     {
-        if ($this->portal !== null) {
-            $companyId = (int) ($input['company_id'] ?? 0);
-            $this->portal->assertCompanyInContext($companyId);
-            if (!in_array($companyId, array_map('intval', array_column($this->creationCompanies(), 'id')), true)) {
-                throw new RuntimeException('Sin movimientos disponibles para facturar, solo puedes crear facturas con empresas propias.');
-            }
-        }
         return $this->save($input, $operatorId, $movementCompanyId, movementPaymentId: $movementPaymentId, requireReceiver: $requireReceiver);
     }
 
