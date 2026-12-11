@@ -1,9 +1,6 @@
 <button type="button" class="client-chat-launcher" data-client-chat-open aria-label="Asistente de cartera"
     title="Asistente de cartera" aria-haspopup="dialog" aria-controls="client-chat">
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 15a3 3 0 0 1-3 3H9l-6 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3zM7 8h10M7 12h7"/>
-    </svg>
+    <img src="assets/client-chat-robot.gif" alt="" width="56" height="56">
 </button>
 <dialog id="client-chat" class="client-chat" aria-labelledby="client-chat-title" data-token="<?= e(csrf_token()) ?>">
     <div class="client-chat-layout">
