@@ -253,7 +253,7 @@
                                 </div>
                             </fieldset>
                         <?php endif; ?>
-                        <button class="button invoice-search-button" type="submit">Buscar</button>
+                        <button class="button document-search-button" type="submit">Buscar</button>
                         <?php if ($invoicePendingOnly): ?><a class="button" href="?<?= e(http_build_query($invoiceClearPending)) ?>">Quitar filtro de pendientes</a><?php endif; ?>
                         <button class="button" type="submit" name="export" value="xlsx" data-document-export<?= $canExportInvoices ? '' : ' disabled' ?>>Exportar a Excel</button>
                     </form>

@@ -267,7 +267,7 @@ main {
 }
 
 .button:hover,
-.button.invoice-search-button {
+.button.document-search-button {
     border-color: var(--color-border-hover);
     color: var(--color-primary-dark);
 }

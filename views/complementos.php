@@ -127,7 +127,7 @@
                         <input type="search" name="q" value="<?= e($complementSearch) ?>" maxlength="160" placeholder="ID, UUID, RFC, cliente…" aria-label="Buscar complementos">
                         <label><span>Desde</span><input type="date" name="from" value="<?= e($complementFrom) ?>"></label>
                         <label><span>Hasta</span><input type="date" name="to" value="<?= e($complementTo) ?>"></label>
-                        <button class="button" type="submit">Filtrar</button>
+                        <button class="button document-search-button" type="submit">Buscar</button>
                         <button class="button" type="submit" name="export" value="xlsx" data-document-export<?= $canExportComplements ? '' : ' disabled' ?>>Exportar a Excel</button>
                         <?php if ($canExportComplements): ?>
                             <a class="button subtle" href="?<?= e(http_build_query(['complement' => 'list', 'per_page' => $documentPerPage])) ?>">Limpiar</a>
