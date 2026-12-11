@@ -134,7 +134,7 @@
                         <?php endif; ?>
                     </form>
                 </div>
-                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Timbrar</th><th>Estado / acciones</th></tr></thead><tbody><?php foreach ($complementResult['rows'] as $row): ?><?php $complementStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampComplement = $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="complement" data-record-id="<?= e($row['id']) ?>">
+                <div class="table-wrap"><table class="movement-table invoice-table document-table"><thead><tr><th>ID / folio</th><th>Emisor</th><th>Receptor</th><th>Pago</th><th>Total</th><th>Estado / acciones</th></tr></thead><tbody><?php foreach ($complementResult['rows'] as $row): ?><?php $complementStamped = trim((string) ($row['uuid'] ?? '')) !== ''; $canStampComplement = $clientPortal->canIssue((int) $row['company_id']); ?><tr data-record-row data-record-kind="complement" data-record-id="<?= e($row['id']) ?>">
                     <td><span class="movement-cell-main">#<?= e($row['id']) ?></span><span class="movement-cell-secondary"><?= e(($row['serie'] ?? 'P') . ($row['folio_interno'] ?? $row['folio'] ?? '')) ?></span><span class="movement-cell-secondary"><b>Fecha:</b> <time datetime="<?= e($row['fecha_pago'] ?? '') ?>"><?= e(display_date($row['fecha_pago'] ?? '', true)) ?></time></span></td>
                     <td><span class="movement-cell-main invoice-company-name"><?= e($row['empresa'] ?: '—') ?></span><span class="movement-cell-secondary"><?= e($row['facturas_relacionadas']) ?> factura(s)</span></td>
                     <td>
@@ -143,7 +143,6 @@
                     </td>
                     <td><span class="movement-cell-main"><?= e(trim((string) ($row['forma_pago'] ?? '—'))) ?></span><span class="movement-cell-secondary">Tratamiento <?= e($row['tipo_complemento'] ?: 'T') ?></span></td>
                     <td><?= e(report_value($row['total_factura'], 'money')) ?></td>
-                    <td class="document-stamp-cell"><?php if (!$complementStamped && $canStampComplement): ?><form method="post" data-confirm="¿Timbrar este complemento con el tratamiento fiscal definido al crearlo?" data-confirm-title="Timbrar complemento"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="complement_stamp"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button type="submit" class="button primary compact" aria-label="Timbrar complemento #<?= e($row['id']) ?>">Timbrar</button></form><?php else: ?><span aria-label="<?= $complementStamped ? 'Complemento ya timbrado' : 'Emisora sin autorización de timbrado' ?>">—</span><?php endif; ?></td>
                     <td><span class="movement-cell-main"><?= e($complementStamped ? 'Timbrado' : ($row['status'] ?: 'Pendiente')) ?></span><span class="movement-cell-secondary"><?= e($row['uuid'] ?: ($row['status_error'] ?: 'Sin UUID')) ?></span>
                         <div class="record-action-controls">
                             <button type="button" class="record-menu-trigger" data-record-menu-trigger aria-label="Abrir acciones del complemento #<?= e($row['id']) ?>">•••</button>
@@ -163,7 +162,7 @@
                             </div>
                         </div>
                     </td>
-                </tr><?php endforeach; ?><?php if ($complementResult['rows'] === []): ?><tr><td colspan="7" class="empty"><?= $canExportComplements ? 'No se encontraron complementos con los filtros activos.' : 'No hay complementos para mostrar.' ?></td></tr><?php endif; ?></tbody></table></div>
+                </tr><?php endforeach; ?><?php if ($complementResult['rows'] === []): ?><tr><td colspan="6" class="empty"><?= $canExportComplements ? 'No se encontraron complementos con los filtros activos.' : 'No hay complementos para mostrar.' ?></td></tr><?php endif; ?></tbody></table></div>
                 <?php
                 $pagination = [
                     'shown' => count($complementResult['rows']), 'total' => $complementTotal,

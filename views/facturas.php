@@ -9,7 +9,7 @@
         <?php elseif (in_array($invoiceView, ['create', 'edit'], true)): ?>
             <?php
             $isEditingInvoice = $invoiceDraft !== null;
-            $invoiceData = invoice_repository()->formData();
+            $invoiceData = invoice_repository()->formData(creating: !$isEditingInvoice);
             $invoiceReturningFromProvider = ($flash['context'] ?? '') === 'provider-upload';
             $invoiceProviderReceiverId = $invoiceReturningFromProvider ? (int) ($flash['provider_receiver_id'] ?? 0) : 0;
             $invoiceInitialCompanyId = (int) ($invoiceDraft['company_id'] ?? $invoicePaymentPrefill['company_id']
@@ -20,7 +20,9 @@
                 $invoiceInitialCompanyId = 0;
             }
             if ($invoiceInitialCompanyId === 0 && !$invoicePaymentPrefill) {
-                $invoiceInitialCompanyId = invoice_repository()->compatibleIssuerForReceiver($invoiceInitialClientId, $invoiceProviderReceiverId);
+                $invoiceInitialCompanyId = invoice_repository()->compatibleIssuerForReceiver(
+                    $invoiceInitialClientId, $invoiceProviderReceiverId, $invoiceData['companies']
+                );
                 if ($invoiceInitialCompanyId === 0 && count($invoiceData['companies']) === 1) {
                     $invoiceInitialCompanyId = (int) $invoiceData['companies'][0]['id'];
                 }
@@ -53,7 +55,18 @@
                     <div class="panel-heading"><div><p class="eyebrow">Datos fiscales</p><h2>Emisor y receptor</h2></div><div class="invoice-heading-actions"><label class="invoice-type-switch"><span><small>Tipo de factura</small><strong id="invoiceTypeLabel">Factura sencilla</strong></span><input type="checkbox" id="invoiceTypeSwitch" role="switch" aria-describedby="invoiceTypeHint"><i aria-hidden="true"></i></label></div></div>
                     <p class="invoice-type-hint" id="invoiceTypeHint">Ingreso en MXN · PUE · G03 · Sin retenciones</p>
                     <div class="form-grid invoice-header-grid">
-                        <label class="field"><span>Empresa emisora *</span><select name="company_id" id="invoiceCompany" required<?= $isEditingInvoice ? ' disabled' : '' ?>><option value="">Seleccionar…</option><?php foreach ($invoiceData['companies'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option><?php endforeach; ?></select></label>
+                        <label class="field">
+                            <span>Empresa emisora *</span>
+                            <select name="company_id" id="invoiceCompany" required<?= $isEditingInvoice || $invoiceData['companies'] === [] ? ' disabled' : '' ?>>
+                                <option value="">Seleccionar…</option>
+                                <?php foreach ($invoiceData['companies'] as $item): ?>
+                                    <option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialCompanyId ? 'selected' : '' ?>><?= e($item['razon']) ?> · <?= e($item['rfc']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <?php if (!$isEditingInvoice && $invoiceData['companies'] === []): ?>
+                                <small role="status">Tu cartera no tiene movimientos disponibles para facturar. En este caso solo puedes facturar con empresas propias.</small>
+                            <?php endif; ?>
+                        </label>
                         <?php if ($invoiceOnlyWallet): ?>
                             <input type="hidden" name="client_id" id="invoiceClient" value="<?= e($invoiceOnlyWallet['id']) ?>">
                         <?php else: ?>
@@ -201,8 +214,6 @@
                 'per_page' => $documentPerPage];
             $invoiceClearPending = array_replace($invoiceFilters, ['pending' => null]);
             $invoiceLiquidationUrl = '?' . http_build_query($invoiceFilters + ['page' => $invoicePage]);
-            $invoiceClearPaymentStatus = array_replace($invoiceFilters, ['payment_status' => null]);
-            $invoiceClearSearch = array_replace($invoiceFilters, ['q' => null, 'from' => null, 'to' => null, 'payment_method' => null, 'payment_status' => null]);
             $canExportInvoices = $invoiceSearch !== '' || $invoiceFrom !== '' || $invoiceTo !== '' || $invoicePaymentStatus !== '';
             $invoiceHasSearchFilters = $canExportInvoices || $invoicePaymentMethod !== '';
             ?>
@@ -242,11 +253,9 @@
                                 </div>
                             </fieldset>
                         <?php endif; ?>
-                        <button class="button" type="submit">Buscar</button>
+                        <button class="button invoice-search-button" type="submit">Buscar</button>
                         <?php if ($invoicePendingOnly): ?><a class="button" href="?<?= e(http_build_query($invoiceClearPending)) ?>">Quitar filtro de pendientes</a><?php endif; ?>
-                        <?php if ($invoicePaymentStatus !== ''): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearPaymentStatus)) ?>">Quitar filtro de saldo</a><?php endif; ?>
                         <button class="button" type="submit" name="export" value="xlsx" data-document-export<?= $canExportInvoices ? '' : ' disabled' ?>>Exportar a Excel</button>
-                        <?php if ($invoiceHasSearchFilters): ?><a class="button subtle" href="?<?= e(http_build_query($invoiceClearSearch)) ?>">Limpiar</a><?php endif; ?>
                     </form>
                 </div>
                 <?php if ($invoicePendingOnly && $invoiceResult['rows'] !== []): ?>

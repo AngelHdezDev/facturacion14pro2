@@ -266,7 +266,8 @@ main {
     cursor: pointer;
 }
 
-.button:hover {
+.button:hover,
+.button.invoice-search-button {
     border-color: var(--color-border-hover);
     color: var(--color-primary-dark);
 }
@@ -2880,12 +2881,6 @@ tbody tr:hover {
     min-height: 30px;
     padding: 5px 10px;
     font-size: 11px;
-}
-
-.document-stamp-cell {
-    min-width: 104px;
-    text-align: center;
-    white-space: nowrap;
 }
 
 .direct-stamp-form {
