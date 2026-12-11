@@ -136,6 +136,12 @@ final class ClientPortalAccess
         return $companyIds === [] ? '1 = 0' : "{$column} IN (" . implode(', ', $companyIds) . ')';
     }
 
+    public function ownedCompanyCondition(string $column): string
+    {
+        return "EXISTS (SELECT 1 FROM cliente_empresa ce
+            WHERE ce.id_usuario = {$this->userId} AND ce.id_empresa = {$column} AND ce.tipo_rel = 1)";
+    }
+
     public function walletOptions(): array
     {
         $query = $this->pdo->prepare('SELECT id, nombre FROM clientes WHERE id = :wallet');

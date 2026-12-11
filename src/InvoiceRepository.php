@@ -231,9 +231,10 @@ final class InvoiceRepository
     public function markPueAsPaid(int $id): void
     {
         $this->portal?->assertDocument('factura', $id, true);
+        $ownedCompany = $this->portal?->ownedCompanyCondition('f.razon') ?? '1 = 1';
         $where = " WHERE f.id = :id AND COALESCE(f.desactivado, 0) = 0
             AND TRIM(COALESCE(f.uuid, '')) <> '' AND " . self::NOT_CANCELLED . ' AND ' . self::PUE_METHOD
-            . ($this->portal?->scope('f.nombre', 'f.razon') ?? '');
+            . " AND {$ownedCompany}" . ($this->portal?->scope('f.nombre', 'f.razon') ?? '');
         $params = ['id' => $id];
         $update = $this->pdo->prepare('UPDATE facturas AS f SET pagada_marca = 1' . $where . ' AND COALESCE(f.pagada_marca, 0) <> 1');
         $update->execute($params);
@@ -241,7 +242,7 @@ final class InvoiceRepository
             $alreadyPaid = $this->pdo->prepare('SELECT 1 FROM facturas f' . $where . ' AND f.pagada_marca = 1');
             $alreadyPaid->execute($params);
             if ($alreadyPaid->fetchColumn() === false) {
-                throw new RuntimeException('Solo se pueden liquidar facturas PUE timbradas y vigentes.');
+                throw new RuntimeException('Solo puedes liquidar facturas PUE timbradas y vigentes de empresas propias.');
             }
         }
     }
@@ -263,6 +264,7 @@ final class InvoiceRepository
             $paymentSql ??= $this->paymentBalanceSql();
         }
         $paymentId = $paymentSql['paymentId'] ?? $this->visiblePaymentIdSql($this->portal?->scope('p.nombre') ?? '');
+        $ownedCompany = $pendingStampOnly ? '0' : ($this->portal?->ownedCompanyCondition('f.razon') ?? '1');
         $paymentColumns = $paymentSql === null
             ? 'NULL AS saldo_pendiente, 0 AS is_settled, 0 AS cantidad_pagos, 0 AS has_visible_complements'
             : $paymentSql['balance'] . ' AS saldo_pendiente, ' . $paymentSql['settled'] . ' AS is_settled,
@@ -278,6 +280,7 @@ final class InvoiceRepository
             CASE WHEN TRIM(COALESCE(f.xml_firmado, "")) <> "" THEN 1 ELSE 0 END AS has_signed_xml,
             f.status, f.status_error, f.status_pago, ' . $paymentId . ' AS id_pago, f.metodo_pago AS method_id,
             f.nombre AS client_id, f.razon AS company_id, cc.id AS receiver_id,
+            ' . $ownedCompany . ' AS has_owned_issuer,
             ' . $paymentColumns . ',
             c.nombre AS cliente, c.correo AS cliente_correo,
             e.razon AS empresa, cc.razon_social AS receptor, cc.rfc,

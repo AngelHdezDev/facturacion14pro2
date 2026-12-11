@@ -337,7 +337,7 @@
                                 <?php if ((int) $row['has_visible_complements'] === 1): ?>
                                     <a class="button compact" href="?invoice=complements&amp;id=<?= e($row['id']) ?>">Complementos asociados</a>
                                 <?php endif; ?>
-                                <?php if ($paymentMethodCode === 'PUE' && !$isSettled && $clientPortal->canIssue((int) $row['company_id'])): ?>
+                                <?php if ($paymentMethodCode === 'PUE' && !$isSettled && (int) $row['has_owned_issuer'] === 1): ?>
                                     <form method="post" action="<?= e($invoiceLiquidationUrl) ?>" data-confirm-sweetalert
                                           data-confirm="Al liquidar este movimiento debes de estar muy seguro porque tendra consecuencias contables"
                                           data-confirm-title="Liquidar factura" data-confirm-accept="Sí, liquidar">
