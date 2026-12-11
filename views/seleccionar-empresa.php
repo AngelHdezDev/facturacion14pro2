@@ -1,8 +1,6 @@
 <?php
 $companySearch = trim(is_string($_GET['q'] ?? null) ? $_GET['q'] : '');
-$authorizedCompanies = $clientPortal->companies();
-$companies = array_filter($authorizedCompanies, static fn (array $company): bool =>
-    in_array((int) $company['id'], $invoiceCompanyIds, true));
+$companies = $clientPortal->companies();
 $visibleCompanies = array_filter($companies, static function (array $company) use ($companySearch): bool {
     return $companySearch === '' || mb_stripos(implode(' ', [
         $company['id'], $company['razon'], $company['rfc'], $company['clave_corta'],
@@ -10,7 +8,7 @@ $visibleCompanies = array_filter($companies, static function (array $company) us
 });
 $activeCompanyId = (int) ($clientPortal->activeCompany()['id'] ?? 0);
 ?>
-<section class="panel portal-company-panel" aria-label="Empresas con facturas en tu cartera">
+<section class="panel portal-company-panel" aria-label="Empresas asignadas a tu usuario">
     <div class="panel-heading list-tools">
         <form class="search" method="get" role="search">
             <input type="hidden" name="company_context" value="select">
@@ -25,7 +23,7 @@ $activeCompanyId = (int) ($clientPortal->activeCompany()['id'] ?? 0);
             <table class="movement-table portal-company-table">
                 <thead><tr><th scope="col">ID empresa</th><th scope="col">Empresa</th><th scope="col">RFC</th><th scope="col">ID clave</th><th scope="col">Clave corta</th><th scope="col">Acción</th></tr></thead>
                 <tbody>
-                    <?php if ($authorizedCompanies !== [] && $companySearch === ''): ?>
+                    <?php if ($companies !== [] && $companySearch === ''): ?>
                         <tr>
                             <td>—</td><td><strong>Todas mis empresas</strong></td><td>—</td><td>—</td><td>—</td>
                             <td><?php if ($activeCompanyId === 0): ?><span class="operation-badge">Vista actual</span><?php else: ?><button class="button compact" type="submit" name="company_id" value="0">Ver todas</button><?php endif; ?></td>
@@ -44,7 +42,7 @@ $activeCompanyId = (int) ($clientPortal->activeCompany()['id'] ?? 0);
                     <?php endforeach; ?>
                     <?php if ($visibleCompanies === []): ?>
                         <tr><td class="empty" colspan="6"><?= $companies === []
-                            ? 'No hay empresas con facturas visibles en tu cartera.'
+                            ? 'No hay empresas asignadas a tu usuario.'
                             : 'No hay empresas que coincidan con la búsqueda.' ?></td></tr>
                     <?php endif; ?>
                 </tbody>

@@ -37,7 +37,6 @@ final class InvoiceRepository
         string $dateTo,
         ?bool $pendingStampOnly,
         bool $automaticOnly,
-        bool $allAuthorizedCompanies = false,
         bool $includeCancelled = false,
         string $paymentMethod = '',
         string $paymentStatus = '',
@@ -46,8 +45,7 @@ final class InvoiceRepository
         if (!$includeCancelled) {
             $where .= ' AND ' . self::NOT_CANCELLED;
         }
-        $portal = $allAuthorizedCompanies ? $this->portal?->forAllAuthorizedCompanies() : $this->portal;
-        $where .= $portal?->scope('f.nombre', 'f.razon') ?? '';
+        $where .= $this->portal?->scope('f.nombre', 'f.razon') ?? '';
         if ($pendingStampOnly !== null) {
             $pending = self::PENDING_STAMP;
             $where .= $pendingStampOnly ? " AND ({$pending})" : " AND NOT ({$pending})";
@@ -96,14 +94,6 @@ final class InvoiceRepository
             }
         }
         return [$where, $params, $paymentSql];
-    }
-
-    /** @return list<int> */
-    public function companyIdsWithVisibleInvoices(): array
-    {
-        [$where] = $this->listConditions('', '', '', null, false, allAuthorizedCompanies: true);
-        $query = $this->pdo->query('SELECT DISTINCT f.razon FROM facturas f ' . self::catalogJoins() . ' ' . $where);
-        return array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
     }
 
     public function invoiceForSatStatus(int $id): ?array
