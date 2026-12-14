@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use PDO;
+use RuntimeException;
 
 final class AuthService
 {
@@ -73,7 +74,7 @@ final class AuthService
         }
 
         // Compatibilidad exacta con Sistema 14. No se reescribe el hash en la BD.
-        $compatibleHash = sha1(md5(sha1($email . $plainPassword)));
+        $compatibleHash = self::compatiblePasswordHash($email, $plainPassword);
         if (hash_equals($stored, $compatibleHash)) {
             return true;
         }
@@ -82,6 +83,44 @@ final class AuthService
         $info = password_get_info($stored);
         return ($info['algo'] ?? null) !== null && ($info['algo'] ?? null) !== 0
             && password_verify($plainPassword, $stored);
+    }
+
+    public function changePassword(int $userId, string $current, string $new, string $confirmation): bool
+    {
+        if ($current === '' || $new === '' || $confirmation === ''
+            || max(strlen($current), strlen($new), strlen($confirmation)) > 4096) {
+            throw new RuntimeException('Completa los campos de contraseña con valores válidos.');
+        }
+        if ($new !== $confirmation) {
+            throw new RuntimeException('La nueva contraseña y su confirmación no coinciden.');
+        }
+
+        $user = $this->findById($userId);
+        if ($user === null || !$this->verifyPassword($user, $current)) {
+            return false;
+        }
+        if ($new === $current) {
+            throw new RuntimeException('Elige una contraseña distinta de la actual.');
+        }
+
+        $email = (string) $user['email'];
+        $update = $this->pdo->prepare('UPDATE usuarios SET password = :new_password WHERE id = :id
+            AND CAST(email AS BINARY) = :email AND CAST(password AS BINARY) = :previous_password');
+        $update->execute([
+            'new_password' => self::compatiblePasswordHash($email, $new),
+            'id' => $userId,
+            'email' => $email,
+            'previous_password' => $user['password'],
+        ]);
+        if ($update->rowCount() !== 1) {
+            throw new RuntimeException('Los datos de acceso cambiaron. Vuelve a intentarlo con tu contraseña actual.');
+        }
+        return true;
+    }
+
+    private static function compatiblePasswordHash(string $email, string $plainPassword): string
+    {
+        return sha1(md5(sha1($email . $plainPassword)));
     }
 
     public function requiresTwoFactor(array $user): bool

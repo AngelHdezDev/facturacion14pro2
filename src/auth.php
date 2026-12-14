@@ -419,6 +419,46 @@ function auth_render_login(string $step = 'password', ?string $error = null, str
     exit;
 }
 
+function handle_password_change(): never
+{
+    try {
+        verify_csrf();
+        $current = $_POST['current_password'] ?? null;
+        $new = $_POST['new_password'] ?? null;
+        $confirmation = $_POST['confirm_password'] ?? null;
+        if (($_POST['action'] ?? '') !== 'change_password'
+            || !is_string($current) || !is_string($new) || !is_string($confirmation)) {
+            throw new RuntimeException('Completa el formulario de cambio de contraseña.');
+        }
+
+        $userId = current_operator_id();
+        $identity = 'password-change:' . $userId;
+        $limiter = auth_rate_limiter();
+        $remaining = $limiter->blockedFor($identity, '');
+        if ($remaining > 0) {
+            throw new RuntimeException('Demasiados intentos. Espera ' . (int) ceil($remaining / 60) . ' minutos.');
+        }
+        if (!auth_service()->changePassword($userId, $current, $new, $confirmation)) {
+            $limiter->recordFailure($identity, '');
+            auth_failure_delay();
+            throw new RuntimeException('La contraseña actual no es correcta.');
+        }
+
+        $limiter->clear($identity, '');
+        if (session_regenerate_id(true)) {
+            $_SESSION['auth_user']['rotated_at'] = time();
+        }
+        unset($_SESSION['csrf_token']);
+        flash('success', 'Tu contraseña se actualizó correctamente.');
+    } catch (PDOException $exception) {
+        error_log('No fue posible guardar el cambio de contraseña. Código: ' . $exception->getCode());
+        flash('error', 'No se pudo guardar la contraseña. Inténtalo de nuevo.');
+    } catch (RuntimeException $exception) {
+        flash('error', $exception->getMessage());
+    }
+    redirect('?security=password');
+}
+
 function auth_failure_delay(): void
 {
     usleep(random_int(250_000, 450_000));

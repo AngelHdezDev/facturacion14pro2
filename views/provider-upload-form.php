@@ -16,5 +16,5 @@
         <?php if ($providerInDialog): ?><button type="button" class="button" data-provider-dialog-close>Cancelar</button><?php endif; ?>
         <button type="submit" class="button primary">Subir documento</button>
     </div>
-    <?php if ($providerInDialog): ?><p role="status" data-provider-saving hidden>Guardando el documento y registrando al proveedor…</p><?php endif; ?>
+    <?php if ($providerInDialog): ?><p role="status" data-provider-saving hidden></p><?php endif; ?>
 </form>

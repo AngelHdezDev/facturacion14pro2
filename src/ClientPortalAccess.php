@@ -41,6 +41,9 @@ final class ClientPortalAccess
 
     public static function allowsRoute(array $query, string $method): bool
     {
+        if (($query['security'] ?? '') === 'password') {
+            return in_array($method, ['GET', 'POST'], true) && count($query) === 1;
+        }
         if (($query['invoice'] ?? '') === 'provider-upload') {
             return in_array($method, ['GET', 'POST'], true) && count($query) === 1;
         }

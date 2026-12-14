@@ -101,12 +101,14 @@ if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 $isAdministrator = App\ClientPortalAccess::isAdministratorRole((string) (current_user()['type'] ?? ''));
 $hasWallet = $clientPortal->walletId > 0;
+$securityView = (string) ($_GET['security'] ?? '');
+$securityModule = in_array($securityView, ['passkeys', 'password'], true);
 $useChatIframe = $hasWallet && $chatIframe !== null
     && App\ClientChatIframe::isClient((string) (current_user()['type'] ?? ''));
 $administratorHome = $isAdministrator && $_SERVER['REQUEST_METHOD'] === 'GET'
     && $_GET === ['invoice' => 'list'];
 if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
-    || (!$hasWallet && ($_GET['security'] ?? '') !== 'passkeys' && !$administratorHome)) {
+    || (!$hasWallet && !$securityModule && !$administratorHome)) {
     http_response_code(403);
     header('Cache-Control: no-store');
     $message = $clientPortal->walletId <= 0
@@ -422,8 +424,9 @@ if (!$canIssueFiscalDocuments && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset(
     flash('error', 'Tu usuario no tiene empresas emisoras autorizadas.');
     redirect($movementReturnUrl ?? ($invoiceView === 'create' ? '?invoice=list' : '?complement=list'));
 }
-$securityView = (string) ($_GET['security'] ?? '');
-$securityModule = $securityView === 'passkeys';
+if ($securityView === 'password' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    handle_password_change();
+}
 $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT) ?: null;
 if ($movement) {
     require APP_ROOT . '/src/movement-filters.php';
@@ -958,6 +961,7 @@ if ($invoiceView === 'create' && isset($_GET['payment_id'])) {
 }
 $pageTitle = match (true) {
     $companyModule => 'Seleccionar empresa',
+    $securityView === 'password' => 'Cambiar contraseña',
     $securityModule => 'Llaves de acceso',
     $invoiceView === 'create' => 'Crear factura',
     $invoiceView === 'edit' => 'Editar prefactura',
@@ -993,7 +997,7 @@ $captureReturnQuery = $captureMovementId > 0 ? array_intersect_key($_GET, array_
     $captureReturnQuery !== [] => ['?' . http_build_query($captureReturnQuery), 'Volver al listado'],
     default => [null, ''],
 };
-$passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(current_operator_id()) : [];
+$passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentialsForUser(current_operator_id()) : [];
 ?>
 <!doctype html>
 <html lang="es">
@@ -1025,12 +1029,14 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                     <a class="button portal-module-back" href="<?= e($backUrl) ?>"><?= e($backLabel) ?></a>
                 <?php endif; ?>
             </div>
-            <?php if ($securityModule): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
+            <?php if ($securityView === 'passkeys'): ?><p class="topbar-description">Administra los dispositivos que pueden autenticar tu cuenta sin contraseña.</p><?php endif; ?>
         </div>
         <?php if (!$companyModule && $invoiceView !== 'provider-upload'): ?>
             <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
                 <?php $showInvoiceFromMovement = $invoiceView === 'list' && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
+                <?php if ($securityView === 'passkeys'): ?><a class="button" href="?security=password">Cambiar contraseña</a><?php endif; ?>
+                <?php if ($securityView === 'password'): ?><a class="button" href="?security=passkeys">Llaves de acceso</a><?php endif; ?>
                 <?php if ($prefacturaCount !== null): ?><a class="button" href="?invoice=list&amp;pending=1">Ver prefacturas (<?= number_format($prefacturaCount) ?>)</a><?php endif; ?>
                 <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Documento desde movimiento</a><?php endif; ?>
                 <?php if ($hasWallet && $complementView !== 'list'): ?>
@@ -1091,7 +1097,9 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 
     <?php if ($companyModule): ?>
         <?php require APP_ROOT . '/views/seleccionar-empresa.php'; ?>
-    <?php elseif ($securityModule): ?>
+    <?php elseif ($securityView === 'password'): ?>
+        <?php require APP_ROOT . '/views/cambiar-contrasena.php'; ?>
+    <?php elseif ($securityView === 'passkeys'): ?>
         <?php require APP_ROOT . '/views/passkeys.php'; ?>
     <?php elseif ($complementModule): ?>
         <?php require APP_ROOT . '/views/complementos.php'; ?>
@@ -1208,7 +1216,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
 <?php if (in_array($invoiceView, ['list', 'complements'], true)): ?>
     <script src="assets/invoice-list.js?v=<?= e(filemtime(APP_ROOT . '/assets/invoice-list.js')) ?>"></script>
 <?php endif; ?>
-<?php if ($securityModule): ?><script src="assets/passkeys.js"></script><?php endif; ?>
+<?php if ($securityView === 'passkeys'): ?><script src="assets/passkeys.js"></script><?php endif; ?>
 <?php if ($hasWallet): ?>
     <?php require APP_ROOT . '/views/client-chat.php'; ?>
     <?php $chatScript = $useChatIframe ? 'assets/client-chat-iframe.js' : 'assets/client-chat.js'; ?>

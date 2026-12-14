@@ -42,6 +42,7 @@
         invoice_resend: ['Reenviando factura', 'Obteniendo el PDF y el XML para enviarlos al correo del cliente…'],
         complement_stamp: ['Timbrando complemento', 'Construyendo el CFDI, conectando con Iofacturo y guardando PDF/XML localmente…'],
         complement_resend: ['Reenviando complemento', 'Generando el PDF, adjuntando el XML y esperando la respuesta de Mailchimp…'],
+        provider_upload: ['Analizando constancia', 'Estamos revisando el documento. Esto puede tardar unos segundos.'],
     };
 
     document.addEventListener('submit', (event) => {
@@ -484,7 +485,8 @@
             event.preventDefault();
             if (uploadSubmit.disabled) return;
             uploadForm.elements.namedItem('provider_company_id').value = invoiceCompany.value;
-            uploadStatus.textContent = 'Guardando el documento y registrando al proveedor…';
+            uploadStatus.textContent = 'Subiendo y analizando la constancia…';
+            uploadStatus.setAttribute('data-provider-processing', '');
             uploadStatus.hidden = false;
             uploadSubmit.disabled = true;
             if (closeProviderDialog) closeProviderDialog.disabled = true;
@@ -517,6 +519,7 @@
             } catch (error) {
                 uploadStatus.textContent = error instanceof Error ? error.message : 'No se pudo guardar la constancia.';
             } finally {
+                uploadStatus.removeAttribute('data-provider-processing');
                 uploadSubmit.disabled = false;
                 if (closeProviderDialog) closeProviderDialog.disabled = false;
             }
