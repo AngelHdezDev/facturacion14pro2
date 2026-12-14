@@ -115,7 +115,7 @@ function provider_document_link(): App\ProviderDocumentLink
     );
 }
 
-/** @return array{id: int, path: string, url: string, webhook_notified: bool, receiver_id: ?int, receiver_updated: bool, validado: ?int} */
+/** @return array{id: int, path: string, url: string, webhook_notified: bool, receiver_id: ?int, receiver_updated: bool, validado: ?int, validation_message: ?string} */
 function publish_provider_document(array $upload, int $walletId, int $operatorId): array
 {
     $storage = provider_document_storage();
@@ -123,15 +123,18 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
     try {
         $url = provider_document_link()->create($path);
         $pdo = db();
-        $columns = $pdo->query("SHOW COLUMNS FROM preingreso_provedores WHERE Field IN ('id_usuario', 'id_usario', 'validado')")
+        $columns = $pdo->query("SHOW COLUMNS FROM preingreso_provedores WHERE Field IN ('id_usuario', 'id_usario', 'validado', 'valido')")
             ->fetchAll(PDO::FETCH_COLUMN);
         $userColumn = match (true) {
             in_array('id_usuario', $columns, true) => 'id_usuario',
             in_array('id_usario', $columns, true) => 'id_usario',
             default => throw new RuntimeException('La tabla preingreso_provedores no tiene una columna de usuario.'),
         };
-        $insert = $pdo->prepare("INSERT INTO preingreso_provedores ({$userColumn}, id_cartera, ruta_relativa, procesado)
-            VALUES (:operator, :wallet, :path, 0)");
+        $storesValidation = in_array('valido', $columns, true);
+        $validationColumn = $storesValidation ? ', valido' : '';
+        $initialValidation = $storesValidation ? ', NULL' : '';
+        $insert = $pdo->prepare("INSERT INTO preingreso_provedores ({$userColumn}, id_cartera, ruta_relativa, procesado{$validationColumn})
+            VALUES (:operator, :wallet, :path, 0{$initialValidation})");
         $insert->execute(['operator' => $operatorId, 'wallet' => $walletId, 'path' => $path]);
         $id = (int) $pdo->lastInsertId();
     } catch (Throwable $exception) {
@@ -150,22 +153,34 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
     $notified = false;
     $registration = null;
     $validated = null;
+    $validationMessage = null;
     try {
         $response = (new App\ProviderDocumentWebhook())->notify($url, $walletId);
         $notified = true;
         $validation = $response['validado'] ?? null;
-        if ($validation === null && in_array('validado', $columns, true)) {
+        if ($validation === null && in_array('validado', $columns, true)
+            && App\ProviderReceiverRegistration::hasReceiverData($response)) {
             $query = $pdo->prepare('SELECT validado FROM preingreso_provedores WHERE id = :id AND id_cartera = :wallet');
             $query->execute(['id' => $id, 'wallet' => $walletId]);
             $validation = $query->fetch(PDO::FETCH_ASSOC)['validado'] ?? null;
         }
-        $validated = match ($validation) {
-            0, '0', false => 0,
-            1, '1', true => 1,
-            default => null,
-        };
-        if ($validated !== 0) {
-            $registration = (new App\ProviderReceiverRegistration($pdo))->save($response, $id, $walletId, $operatorId);
+        try {
+            match ($validation) {
+                0, '0', false => throw new DomainException(PROVIDER_DOCUMENT_OUTDATED_MESSAGE),
+                1, '1', true, null => null,
+                default => throw new DomainException('El resultado de validación de n8n debe ser 0 o 1.'),
+            };
+            $registration = (new App\ProviderReceiverRegistration($pdo))->save(
+                $response, $id, $walletId, $operatorId, $storesValidation
+            );
+            $validated = $registration === null ? null : 1;
+        } catch (DomainException $exception) {
+            if ($storesValidation) {
+                $reject = $pdo->prepare('UPDATE preingreso_provedores SET valido = 0 WHERE id = :id AND id_cartera = :wallet');
+                $reject->execute(['id' => $id, 'wallet' => $walletId]);
+            }
+            $validated = 0;
+            $validationMessage = $exception->getMessage();
         }
     } catch (Throwable $exception) {
         $step = $notified ? 'Registro de clave corta' : 'Webhook de documento de proveedor';
@@ -173,7 +188,7 @@ function publish_provider_document(array $upload, int $walletId, int $operatorId
     }
     return ['id' => $id, 'path' => $path, 'url' => $url, 'webhook_notified' => $notified,
         'receiver_id' => $registration['receiver_id'] ?? null, 'receiver_updated' => $registration['updated'] ?? false,
-        'validado' => $validated];
+        'validado' => $validated, 'validation_message' => $validationMessage];
 }
 
 define('APP_FILE_ENV', load_env(APP_ROOT . '/.env'));

@@ -80,7 +80,7 @@ if ($providerUploadApi) {
             'n8n_notificado' => $published['webhook_notified'],
             'clave_corta_id' => $published['receiver_id'],
             'validado' => $published['validado'],
-            'message' => $published['validado'] === 0 ? PROVIDER_DOCUMENT_OUTDATED_MESSAGE : null,
+            'message' => $published['validation_message'],
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     } catch (UnexpectedValueException $exception) {
         http_response_code(422);
@@ -640,14 +640,14 @@ try {
             }
             $published = publish_provider_document($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
             $registered = $published['receiver_id'] !== null;
-            $outdated = $published['validado'] === 0;
+            $rejected = $published['validado'] === 0;
             $message = match (true) {
-                $outdated => PROVIDER_DOCUMENT_OUTDATED_MESSAGE,
+                $rejected => $published['validation_message'],
                 $registered => 'La clave corta del proveedor ya está disponible en tu cartera.',
                 $published['webhook_notified'] => 'La solicitud se envió correctamente. El sistema aún no ha confirmado el registro de la clave corta.',
                 default => 'No se pudo confirmar el envío del documento. El preingreso #' . $published['id'] . ' quedó registrado.',
             };
-            $noticeType = $outdated ? 'error' : ($registered ? 'success' : 'warning');
+            $noticeType = $rejected ? 'error' : ($registered ? 'success' : 'warning');
             $successTitle = $published['receiver_updated'] ? 'Datos del proveedor actualizados' : 'Proveedor registrado correctamente';
             if ($providerInvoiceJson) {
                 $receiverId = $published['receiver_id'];

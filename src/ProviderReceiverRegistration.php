@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use DateTimeImmutable;
+use DomainException;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -17,25 +18,30 @@ final class ProviderReceiverRegistration
     {
     }
 
+    public static function hasReceiverData(array $result): bool
+    {
+        return array_intersect(['clave_corta', 'razon_social', 'rfc'], array_keys($result)) !== [];
+    }
+
     /** @return array{receiver_id: int, updated: bool}|null */
-    public function save(array $result, int $intakeId, int $walletId, int $operatorId): ?array
+    public function save(array $result, int $intakeId, int $walletId, int $operatorId, bool $storesValidation = false): ?array
     {
         // Una respuesta que solo confirma la recepción aún no contiene una clave corta.
-        if (array_intersect(['clave_corta', 'razon_social', 'rfc'], array_keys($result)) === []) {
+        if (!self::hasReceiverData($result)) {
             return null;
         }
         $code = self::text($result, 'clave_corta', 24);
         $name = self::text($result, 'razon_social', 200);
         $rfc = self::normalizeRfc(self::text($result, 'rfc', 100) ?? '');
         if (!preg_match('/^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/uD', $rfc)) {
-            throw new RuntimeException('La respuesta de n8n debe incluir un RFC válido.');
+            throw new DomainException('La respuesta de n8n debe incluir un RFC válido.');
         }
         $postalCode = self::text($result, 'cp', 5);
         if (is_int($result['cp'] ?? null) && $result['cp'] >= 1000 && $result['cp'] < 10000) {
             $postalCode = str_pad((string) $result['cp'], 5, '0', STR_PAD_LEFT);
         }
         if ($postalCode !== null && !preg_match('/^[0-9]{5}$/D', $postalCode)) {
-            throw new RuntimeException('El código postal devuelto por n8n no tiene cinco dígitos.');
+            throw new DomainException('El código postal devuelto por n8n no tiene cinco dígitos.');
         }
         $fields = [
             'domicilio' => self::text($result, 'domicilio') ?? '',
@@ -71,13 +77,13 @@ final class ProviderReceiverRegistration
                 if (self::normalizeRfc((string) $candidate['rfc']) === $rfc) {
                     $receiverId ??= (int) $candidate['id'];
                 } elseif ($candidate['matches_code']) {
-                    throw new RuntimeException('La clave corta devuelta ya está asociada a otro RFC en esta cartera.');
+                    throw new DomainException('La clave corta devuelta ya está asociada a otro RFC en esta cartera.');
                 }
             }
             $updated = $receiverId !== null;
             if (!$updated) {
                 if ($code === null || $name === null) {
-                    throw new RuntimeException('Para registrar un RFC nuevo, n8n debe devolver su clave corta y razón social.');
+                    throw new DomainException('Para registrar un RFC nuevo, n8n debe devolver su clave corta y razón social.');
                 }
                 $values = $data + $fields + ['id_cliente' => $walletId, 'usuario_crea' => $operatorId];
                 $columns = array_keys($values);
@@ -94,7 +100,8 @@ final class ProviderReceiverRegistration
             }
 
             $intake = ['id' => $intakeId, 'wallet' => $walletId];
-            $mark = $this->pdo->prepare('UPDATE preingreso_provedores SET procesado = 1 WHERE id = :id AND id_cartera = :wallet');
+            $validation = $storesValidation ? ', valido = 1' : '';
+            $mark = $this->pdo->prepare("UPDATE preingreso_provedores SET procesado = 1{$validation} WHERE id = :id AND id_cartera = :wallet");
             $mark->execute($intake);
             if ($mark->rowCount() === 0) {
                 $check = $this->pdo->prepare('SELECT 1 FROM preingreso_provedores
@@ -126,7 +133,7 @@ final class ProviderReceiverRegistration
                 return $date->format(str_contains($format, ':') ? 'Y-m-d H:i:s' : 'Y-m-d');
             }
         }
-        throw new RuntimeException('La fecha devuelta por n8n no es válida.');
+        throw new DomainException('La fecha devuelta por n8n no es válida.');
     }
 
     private static function normalizeRfc(string $value): string
@@ -144,7 +151,7 @@ final class ProviderReceiverRegistration
             ? preg_replace('/^[\s\p{Z}\x{FEFF}]+|[\s\p{Z}\x{FEFF}]+$/u', '', (string) $value)
             : null;
         if ($text === null || ($limit !== null && mb_strlen($text, 'UTF-8') > $limit)) {
-            throw new RuntimeException('La respuesta de n8n contiene un valor inválido para ' . $field . '.');
+            throw new DomainException('La respuesta de n8n contiene un valor inválido para ' . $field . '.');
         }
         return $text === '' ? null : $text;
     }
@@ -157,7 +164,7 @@ final class ProviderReceiverRegistration
         }
         $number = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
         if ($number === false) {
-            throw new RuntimeException('La respuesta de n8n contiene un entero inválido para ' . $field . '.');
+            throw new DomainException('La respuesta de n8n contiene un entero inválido para ' . $field . '.');
         }
         return $number;
     }
