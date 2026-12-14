@@ -1035,7 +1035,6 @@ $passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentia
             <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
                 <?php $showInvoiceFromMovement = $invoiceView === 'list' && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
-                <?php if ($securityView === 'passkeys'): ?><a class="button" href="?security=password">Cambiar contraseña</a><?php endif; ?>
                 <?php if ($securityView === 'password'): ?><a class="button" href="?security=passkeys">Llaves de acceso</a><?php endif; ?>
                 <?php if ($prefacturaCount !== null): ?><a class="button" href="?invoice=list&amp;pending=1">Ver prefacturas (<?= number_format($prefacturaCount) ?>)</a><?php endif; ?>
                 <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Documento desde movimiento</a><?php endif; ?>
@@ -1100,7 +1099,19 @@ $passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentia
     <?php elseif ($securityView === 'password'): ?>
         <?php require APP_ROOT . '/views/cambiar-contrasena.php'; ?>
     <?php elseif ($securityView === 'passkeys'): ?>
-        <?php require APP_ROOT . '/views/passkeys.php'; ?>
+        <div class="passkey-shell">
+            <?php require APP_ROOT . '/views/passkeys.php'; ?>
+            <section class="passkey-hero" aria-labelledby="security-password-heading">
+                <div class="passkey-hero-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></svg>
+                </div>
+                <div>
+                    <h2 id="security-password-heading">Contraseña de la cuenta</h2>
+                    <p>Necesitas tu contraseña actual para cambiarla.</p>
+                </div>
+                <a class="button primary" href="?security=password">Cambiar contraseña</a>
+            </section>
+        </div>
     <?php elseif ($complementModule): ?>
         <?php require APP_ROOT . '/views/complementos.php'; ?>
     <?php elseif ($invoiceModule): ?>
