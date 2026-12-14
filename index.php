@@ -1039,7 +1039,7 @@ $passkeys = $securityModule ? passkey_repository()->publicCredentialsForUser(cur
                 <?php if ($movementReturnUrl === null && !$showInvoiceFromMovement && $hasWallet && $movementKey !== 'asignados'): ?>
                     <a class="button" href="?movement=asignados"><?= e($movements['asignados']['label']) ?></a>
                 <?php endif; ?>
-                <?php if ($invoiceView === 'list' && $canIssueFiscalDocuments): ?>
+                <?php if ($invoiceView === 'list'): ?>
                     <a class="button primary" href="?invoice=create">+ Nueva factura</a>
                 <?php endif; ?>
                 <?php if ($showNewComplement): ?>
