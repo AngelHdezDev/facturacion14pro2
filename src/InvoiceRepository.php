@@ -631,12 +631,19 @@ final class InvoiceRepository
             if (!$concept) {
                 throw new RuntimeException('Uno de los conceptos no pertenece a la empresa emisora.');
             }
-            $quantity = (float) ($quantities[$index] ?? 0);
-            $grossUnit = (float) ($prices[$index] ?? 0);
-            $tax = (int) ($taxRates[$index] ?? $concept['impuesto'] ?? 16);
-            if ($quantity <= 0 || $grossUnit < 0 || !in_array($tax, [0, 16], true)) {
+            $quantityValue = $quantities[$index] ?? null;
+            $priceValue = $prices[$index] ?? null;
+            $taxValue = array_key_exists($index, $taxRates) ? $taxRates[$index] : ($concept['impuesto'] ?? 16);
+            if (!is_numeric($quantityValue) || !is_numeric($priceValue) || !is_numeric($taxValue)) {
+                throw new RuntimeException('Captura una cantidad, un precio y un IVA válidos en cada concepto.');
+            }
+            $quantity = (float) $quantityValue;
+            $grossUnit = (float) $priceValue;
+            if (!is_finite($quantity) || !is_finite($grossUnit) || !is_finite($quantity * $grossUnit)
+                || $quantity <= 0 || $grossUnit < 0 || !in_array((float) $taxValue, [0.0, 16.0], true)) {
                 throw new RuntimeException('Revisa cantidad, precio e IVA de los conceptos.');
             }
+            $tax = (int) $taxValue;
             $description = trim((string) ($descriptions[$index] ?? $concept['concepto']));
             if ($description === '') {
                 throw new RuntimeException('La descripción del concepto es obligatoria.');

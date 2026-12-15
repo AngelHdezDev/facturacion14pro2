@@ -601,7 +601,8 @@ if ($complementModule && isset($_GET['data'])) {
             ),
             'invoice' => payment_complement_repository()->invoiceByUuid(
                 (string) ($_GET['uuid'] ?? ''),
-                (string) ($_GET['lookup_mode'] ?? '') === 'manual' ? (int) ($_GET['company_id'] ?? 0) : 0
+                (string) ($_GET['lookup_mode'] ?? '') === 'manual' ? (int) ($_GET['company_id'] ?? 0) : 0,
+                (int) ($_GET['receiver_id'] ?? 0)
             ),
             'pending_invoices' => payment_complement_repository()->pendingInvoicesForReceiver(
                 $clientPortal->walletId,

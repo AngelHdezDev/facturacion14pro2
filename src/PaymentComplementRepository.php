@@ -19,6 +19,9 @@ final class PaymentComplementRepository
     private const PENDING_PPD = "f.metodo_pago = 2
         AND TRIM(COALESCE(f.uuid, '')) <> ''
         AND COALESCE(f.desactivado, 0) = 0 AND " . InvoiceRepository::NOT_CANCELLED;
+    private const ACTIVE_RELATIONS = "facturar_rel_complementos rel
+        INNER JOIN facturas_complementos fc ON fc.id = rel.id_complemento
+            AND COALESCE(fc.status, '') <> 'Cancelado'";
     private const PAYMENT_AVAILABLE = "ROUND(ABS(p.monto) - COALESCE((
         SELECT SUM(fc.total_factura) FROM facturas_complementos fc
         WHERE fc.id_pago = p.id AND COALESCE(fc.status, '') <> 'Cancelado'
@@ -183,7 +186,7 @@ final class PaymentComplementRepository
             return [];
         }
         $companyIds = implode(', ', $companyIds);
-        $paid = '(SELECT SUM(rel.monto) FROM facturar_rel_complementos rel WHERE rel.id_factura = f.id)';
+        $paid = '(SELECT SUM(rel.monto) FROM ' . self::ACTIVE_RELATIONS . ' WHERE rel.id_factura = f.id)';
         $balanceCondition = self::invoiceBalanceCondition($paid, $movementAmount);
         $query = $this->pdo->prepare("SELECT e.id FROM empresas e WHERE e.id IN ({$companyIds}) AND EXISTS (
             SELECT 1 FROM facturas f
@@ -224,6 +227,7 @@ final class PaymentComplementRepository
             $this->portal?->assertCompanyInContext($companyId);
             $scope = $this->portal?->scope('f.nombre') ?? '';
             $pending = self::PENDING_PPD;
+            $activeRelations = self::ACTIVE_RELATIONS;
             $balanceCondition = self::invoiceBalanceCondition('pagos_factura.total_pagado', $movementAmount);
             $query = $this->pdo->prepare(<<<SQL
                 SELECT cc.id, cc.clave_corta, cc.razon_social, cc.rfc, cc.cp, cc.regimen_fiscal,
@@ -238,8 +242,8 @@ final class PaymentComplementRepository
                     INNER JOIN claves_cortas invoice_cc
                         ON CAST(invoice_cc.id AS CHAR) = TRIM(f.id_clave_corta)
                     LEFT JOIN (
-                        SELECT id_factura, SUM(monto) AS total_pagado
-                        FROM facturar_rel_complementos GROUP BY id_factura
+                        SELECT rel.id_factura, SUM(rel.monto) AS total_pagado
+                        FROM {$activeRelations} GROUP BY rel.id_factura
                     ) pagos_factura ON pagos_factura.id_factura = f.id
                     WHERE f.razon = :company{$scope}
                       AND {$pending}
@@ -273,7 +277,7 @@ final class PaymentComplementRepository
         return $receivers;
     }
 
-    public function invoiceByUuid(string $uuid, int $manualCompanyId = 0): ?array
+    public function invoiceByUuid(string $uuid, int $manualCompanyId = 0, int $receiverId = 0): ?array
     {
         if ($manualCompanyId > 0) {
             $this->portal?->assertCompanyInContext($manualCompanyId);
@@ -283,13 +287,19 @@ final class PaymentComplementRepository
             return null;
         }
         $invoice = $this->findInvoice('UPPER(f.uuid) = :value', $uuid);
-        if (!$invoice || $manualCompanyId <= 0) {
-            return $invoice;
+        if (!$invoice) {
+            return null;
         }
-        if ((int) $invoice['company_id'] !== $manualCompanyId) {
-            throw new RuntimeException('La factura pegada no pertenece a la empresa emisora seleccionada.');
+        if ($receiverId > 0) {
+            $receiverRfc = $this->receiverRfcForClient((int) $invoice['client_id'], $receiverId);
+            self::assertInvoiceReceiver($invoice['receiver_rfc'], $receiverRfc);
         }
-        $invoice['manual_lookup_token'] = $this->manualLookupToken($invoice, $manualCompanyId);
+        if ($manualCompanyId > 0) {
+            if ((int) $invoice['company_id'] !== $manualCompanyId) {
+                throw new RuntimeException('La factura pegada no pertenece a la empresa emisora seleccionada.');
+            }
+            $invoice['manual_lookup_token'] = $this->manualLookupToken($invoice, $manualCompanyId);
+        }
         return $invoice;
     }
 
@@ -411,9 +421,9 @@ final class PaymentComplementRepository
             INNER JOIN clientes c ON c.id = f.nombre
             INNER JOIN claves_cortas cc ON CAST(cc.id AS CHAR) = TRIM(f.id_clave_corta)
             LEFT JOIN (
-                SELECT id_factura, SUM(monto) AS pagado, MAX(num_pago) AS ultima_parcialidad
-                FROM facturar_rel_complementos
-                GROUP BY id_factura
+                SELECT rel.id_factura, SUM(rel.monto) AS pagado, MAX(rel.num_pago) AS ultima_parcialidad
+                FROM " . self::ACTIVE_RELATIONS . "
+                GROUP BY rel.id_factura
             ) rel ON rel.id_factura = f.id
             WHERE f.razon = :company{$scope}
               AND UPPER(TRIM(cc.rfc)) = :receiver_rfc
@@ -453,16 +463,16 @@ final class PaymentComplementRepository
             f.xml_firmado, f.retencion_transporte, f.xml_total, f.xml_subtotal,
             f.nombre AS client_id, f.razon AS company_id, f.id_clave_corta AS receiver_id,
             f.metodo_pago, c.nombre AS cliente, e.razon AS empresa, cc.clave_corta,
-            cc.razon_social AS receptor,
+            cc.razon_social AS receptor, cc.rfc AS receiver_rfc,
             COALESCE(SUM(rel.monto), 0) AS pagado, COALESCE(MAX(rel.num_pago), 0) + 1 AS siguiente_parcialidad
             FROM facturas f
             INNER JOIN clientes c ON c.id = f.nombre
             INNER JOIN empresas e ON e.id = f.razon
             INNER JOIN claves_cortas cc ON cc.id = f.id_clave_corta
-            LEFT JOIN facturar_rel_complementos rel ON rel.id_factura = f.id
-            WHERE ' . $condition . ($this->portal?->scope('f.nombre', 'f.razon') ?? '') . '
+            LEFT JOIN (' . self::ACTIVE_RELATIONS . ') ON rel.id_factura = f.id
+            WHERE ' . $condition . ' AND ' . self::PENDING_PPD . ($this->portal?->scope('f.nombre', 'f.razon') ?? '') . '
             GROUP BY f.id, f.uuid, f.serie, f.folio, f.total_iva, f.nombre, f.razon,
-                f.id_clave_corta, f.metodo_pago, c.nombre, e.razon, cc.clave_corta, cc.razon_social
+                f.id_clave_corta, f.metodo_pago, c.nombre, e.razon, cc.clave_corta, cc.razon_social, cc.rfc
             ORDER BY f.id DESC LIMIT 1');
         $query->execute(['value' => $value]);
         $row = $query->fetch();
@@ -538,7 +548,7 @@ final class PaymentComplementRepository
             $this->assertReference('clientes', $clientId, 'cliente');
             $this->assertReference('empresas', $companyId, 'empresa emisora');
             $this->assertReference('formas_pago', $formId, 'forma de pago');
-            $this->receiverRfcForClient($clientId, $receiverId);
+            $receiverRfc = $this->receiverRfcForClient($clientId, $receiverId);
             $paymentMaximum = null;
             if ($paymentId > 0) {
                 $scope = $this->portal?->scope('p.nombre') ?? '';
@@ -585,13 +595,15 @@ final class PaymentComplementRepository
             }
 
             $invoiceQuery = $this->pdo->prepare('SELECT id, uuid, serie, folio, total_iva, nombre,
-                razon, id_clave_corta, metodo_pago, xml_firmado, retencion_transporte,
-                xml_total, xml_subtotal FROM facturas WHERE UPPER(uuid) = :uuid'
-                . ($this->portal?->scope('nombre') ?? '') . '
+                razon, id_clave_corta, metodo_pago, xml_firmado, retencion_transporte, xml_total, xml_subtotal,
+                (SELECT cc.rfc FROM claves_cortas cc WHERE cc.id = f.id_clave_corta) AS receiver_rfc
+                FROM facturas f WHERE UPPER(uuid) = :uuid AND ' . self::PENDING_PPD
+                . ($this->portal?->scope('f.nombre') ?? ' AND f.nombre = :wallet') . '
                 ORDER BY id DESC LIMIT 1 FOR UPDATE');
-            $paidQuery = $this->pdo->prepare('SELECT COALESCE(SUM(monto), 0) AS paid,
-                GREATEST(COALESCE(MAX(num_pago), 0), 0) + 1 AS next_installment
-                FROM facturar_rel_complementos WHERE id_factura = :invoice FOR UPDATE');
+            $invoiceScope = $this->portal === null ? ['wallet' => $clientId] : [];
+            $paidQuery = $this->pdo->prepare('SELECT COALESCE(SUM(rel.monto), 0) AS paid,
+                GREATEST(COALESCE(MAX(rel.num_pago), 0), 0) + 1 AS next_installment
+                FROM ' . self::ACTIVE_RELATIONS . ' WHERE rel.id_factura = :invoice FOR UPDATE');
             $relations = [];
             $seen = [];
             $sourceInvoiceIncluded = $sourceInvoiceId <= 0;
@@ -599,24 +611,25 @@ final class PaymentComplementRepository
             $inheritedType = null;
             foreach ($uuids as $index => $rawUuid) {
                 $uuid = strtoupper(trim((string) $rawUuid));
-                $amount = round((float) str_replace([',', '$', ' '], '', (string) ($amounts[$index] ?? '0')), 2);
+                $amount = self::parseAmount($amounts[$index] ?? null);
                 if ($uuid === '' || isset($seen[$uuid])) {
                     throw new RuntimeException('Cada factura debe tener un UUID único y válido.');
+                }
+                if ($amount === null) {
+                    throw new RuntimeException('Captura un monto válido con hasta dos decimales.');
                 }
                 if ($amount <= 0) {
                     throw new RuntimeException('El monto debe ser mayor a cero.');
                 }
-                $invoiceQuery->execute(['uuid' => $uuid]);
+                $invoiceQuery->execute(['uuid' => $uuid] + $invoiceScope);
                 $invoice = $invoiceQuery->fetch();
                 if (!$invoice) {
-                    throw new RuntimeException('No se encontró la factura con UUID ' . $uuid . '.');
-                }
-                if ((int) $invoice['metodo_pago'] !== 2) {
-                    throw new RuntimeException('La factura ' . $uuid . ' no usa el método PPD.');
+                    throw new RuntimeException('No se encontró una factura PPD activa con UUID ' . $uuid . '.');
                 }
                 if ((int) $invoice['razon'] !== $companyId) {
                     throw new RuntimeException('La factura ' . $uuid . ' no corresponde a la empresa emisora seleccionada.');
                 }
+                self::assertInvoiceReceiver($invoice['receiver_rfc'], $receiverRfc);
                 $invoiceType = $this->invoiceTaxTreatment($invoice);
                 if ($inheritedType !== null && $invoiceType !== $inheritedType) {
                     throw new RuntimeException('Las facturas relacionadas tienen tratamientos fiscales distintos ('
@@ -697,6 +710,24 @@ final class PaymentComplementRepository
         if (Movements::isFromPriorBankMonth($bankDate, date('Y-m-01'))) {
             throw new RuntimeException('La fecha de banco es de un mes anterior. Desde este depósito solo puedes hacer una factura.');
         }
+    }
+
+    private static function parseAmount(mixed $value): ?float
+    {
+        if (!is_string($value) && !is_int($value) && !is_float($value)) {
+            return null;
+        }
+        $amount = trim((string) $value);
+        if (preg_match('/^\d+,\d{1,2}$/D', $amount)) {
+            $amount = str_replace(',', '.', $amount);
+        } elseif (preg_match('/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/D', $amount)) {
+            $amount = str_replace(',', '', $amount);
+        }
+        if (!preg_match('/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/D', $amount)) {
+            return null;
+        }
+        $amount = (float) $amount;
+        return is_finite($amount) ? $amount : null;
     }
 
     private function pendingInvoiceCount(int $clientId): int
@@ -849,6 +880,13 @@ final class PaymentComplementRepository
         return $rfc;
     }
 
+    private static function assertInvoiceReceiver(?string $invoiceRfc, string $receiverRfc): void
+    {
+        if (strtoupper(trim((string) $invoiceRfc)) !== $receiverRfc) {
+            throw new RuntimeException('El RFC de la factura no corresponde a la razón social seleccionada.');
+        }
+    }
+
     public function deletePending(int $id): void
     {
         $this->pdo->beginTransaction();
@@ -907,7 +945,8 @@ final class PaymentComplementRepository
         if (!in_array($table, $allowed, true)) {
             throw new RuntimeException('Referencia no permitida.');
         }
-        $query = $this->pdo->prepare("SELECT id FROM {$table} WHERE id = :id");
+        $condition = $table === 'formas_pago' ? ' AND clave <> 99' : '';
+        $query = $this->pdo->prepare("SELECT id FROM {$table} WHERE id = :id{$condition}");
         $query->execute(['id' => $id]);
         if (!$query->fetchColumn()) {
             throw new RuntimeException('Selecciona un valor válido para ' . $label . '.');

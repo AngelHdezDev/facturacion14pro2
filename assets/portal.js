@@ -1568,32 +1568,15 @@
     });
 
     const readComplementAmount = (value) => {
-        const decimal = value.trim().replaceAll(',', '');
-        return /^-?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(decimal) ? Number(decimal) : NaN;
-    };
-
-    const formatComplementAmountInput = (event) => {
-        const input = event.currentTarget;
-        const {value, selectionStart} = input;
-        const decimal = value.replaceAll(',', '');
-        if (event.isComposing || !/^-?\d*(?:\.\d*)?$/.test(decimal)) return;
-
-        const [integer, fraction] = decimal.split('.');
-        const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-        const formatted = fraction === undefined ? grouped : `${grouped}.${fraction.slice(0, 2)}`;
-        if (formatted === value) return;
-
-        const beforeCaret = value.slice(0, selectionStart);
-        let remaining = beforeCaret.replaceAll(',', '').length;
-        let caret = 0;
-        while (remaining > 0 && caret < formatted.length) {
-            if (formatted[caret++] !== ',') remaining--;
+        let decimal = value.trim();
+        if (/^\d+,\d{1,2}$/.test(decimal)) {
+            decimal = decimal.replace(',', '.');
+        } else if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(decimal)) {
+            decimal = decimal.replaceAll(',', '');
         }
-        if (formatted[caret] === ',' && (beforeCaret.endsWith(',') || event.inputType === 'deleteContentForward')) {
-            caret++;
-        }
-        input.value = formatted;
-        input.setSelectionRange(caret, caret);
+        if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(decimal)) return NaN;
+        const amount = Number(decimal);
+        return Number.isFinite(amount) ? amount : NaN;
     };
 
     const complementAmountCents = (input) => {
@@ -1674,6 +1657,7 @@
         try {
             const lookupUrl = fiscalFormUrl('complement', 'invoice');
             lookupUrl.searchParams.set('uuid', uuid);
+            lookupUrl.searchParams.set('receiver_id', complementReceiver.value);
             if (lookupMode === 'manual') {
                 lookupUrl.searchParams.set('lookup_mode', 'manual');
                 lookupUrl.searchParams.set('company_id', complementCompany.value);
@@ -1681,7 +1665,9 @@
             const response = await fetch(lookupUrl, {headers: {'Accept': 'application/json'}, cache: 'no-store'});
             const result = await response.json();
             if (!row.isConnected) return false;
-            if (!response.ok || !result.ok || !result.data) throw new Error('No se encontró una factura con ese UUID.');
+            if (!response.ok || !result.ok || !result.data) {
+                throw new Error(result.message || 'No se encontró una factura PPD activa con ese UUID.');
+            }
             const invoice = result.data;
             if (Number(invoice.metodo_pago) !== 2) throw new Error('La factura encontrada no usa el método PPD.');
             if (String(invoice.company_id) !== complementCompany.value) {
@@ -1745,7 +1731,6 @@
         const amount = row.querySelector('[name="amount[]"]');
         amount.addEventListener('input', (event) => {
             if (event.isComposing) return;
-            formatComplementAmountInput(event);
             limitComplementAmount(row, amount, complementTotalCents(row));
             recalculateComplement();
         });

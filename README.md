@@ -16,7 +16,22 @@ El portal puede publicarse en la raíz de un sitio o bajo una ruta como `/factur
 
 - `FACTURACION_COMPLEMENT_STORAGE` permite indicar otro directorio para los XML, preferentemente fuera de la raíz pública.
 - `FACTURACION_SESSION_NAME` cambia el nombre de la cookie de sesión independiente.
-- `FACTURACION_WEBAUTHN_ORIGIN` permite indicar un origen HTTPS específico para el portal, compatible con `WEBAUTHN_RP_ID`. Por defecto se usa `WEBAUTHN_ORIGIN` del `.env` local.
+- `FACTURACION_WEBAUTHN_ORIGIN` y `FACTURACION_WEBAUTHN_RP_ID` configuran el origen HTTPS y el dominio de las passkeys del portal. Si se omiten, se usan `WEBAUTHN_ORIGIN` y `WEBAUTHN_RP_ID`, respectivamente.
+
+### Passkeys en facturacion14.com
+
+Configura estos valores en el `.env` de producción del portal.
+
+```dotenv
+APP_URL=https://facturacion14.com
+WEBAUTHN_ENABLED=true
+FACTURACION_WEBAUTHN_ORIGIN=https://facturacion14.com
+FACTURACION_WEBAUTHN_RP_ID=facturacion14.com
+SESSION_SECURE_COOKIE=true
+SESSION_COOKIE_DOMAIN=""
+```
+
+Conserva el valor existente de `WEBAUTHN_HANDLE_SECRET` si ya está configurado. Si falta, configura un secreto aleatorio de al menos 32 caracteres. Las passkeys registradas con el RP ID `sistema14.com` deben registrarse de nuevo en `facturacion14.com`.
 
 ## Asistente de cartera
 

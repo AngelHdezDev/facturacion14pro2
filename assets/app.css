@@ -1014,6 +1014,7 @@ textarea:focus {
 }
 
 #invoiceForm [data-invoice-advanced][hidden],
+#invoiceForm [data-invoice-associated-payment][hidden],
 #invoiceForm [data-invoice-payment-context][hidden] {
     display: none;
 }

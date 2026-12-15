@@ -5,7 +5,8 @@ declare(strict_types=1);
 $enabled = filter_var(env_value('WEBAUTHN_ENABLED', 'false'), FILTER_VALIDATE_BOOL);
 $portalOrigin = rtrim(env_value('FACTURACION_WEBAUTHN_ORIGIN', ''), '/');
 $origin = $portalOrigin !== '' ? $portalOrigin : rtrim(env_value('WEBAUTHN_ORIGIN', ''), '/');
-$rpId = strtolower(trim(env_value('WEBAUTHN_RP_ID', '')));
+$portalRpId = trim(env_value('FACTURACION_WEBAUTHN_RP_ID', ''));
+$rpId = strtolower($portalRpId !== '' ? $portalRpId : trim(env_value('WEBAUTHN_RP_ID', '')));
 $rpName = trim(env_value('WEBAUTHN_RP_NAME', 'Sistema 14'));
 $verification = strtolower(env_value('WEBAUTHN_USER_VERIFICATION', 'required'));
 $handleSecret = env_value('WEBAUTHN_HANDLE_SECRET', '');
@@ -30,7 +31,8 @@ if ($enabled) {
         throw new RuntimeException('WEBAUTHN_ORIGIN debe ser un origen HTTPS exacto, sin ruta, consulta ni fragmento.');
     }
     if (!$validRpRelation || filter_var($rpId, FILTER_VALIDATE_IP)) {
-        throw new RuntimeException('WEBAUTHN_RP_ID no es compatible con el host configurado.');
+        $rpVariable = $portalRpId !== '' ? 'FACTURACION_WEBAUTHN_RP_ID' : 'WEBAUTHN_RP_ID';
+        throw new RuntimeException($rpVariable . ' no es compatible con el host configurado.');
     }
     if (!hash_equals(strtolower($origin), $appOrigin)) {
         throw new RuntimeException('WEBAUTHN_ORIGIN debe coincidir con el origen de APP_URL.');

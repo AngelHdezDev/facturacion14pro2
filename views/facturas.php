@@ -86,7 +86,7 @@
                         <?php if (!$isEditingInvoice && $invoicePaymentPrefill): ?>
                             <input type="hidden" name="payment_id" value="<?= e($invoicePaymentPrefill['id']) ?>" data-invoice-prefilled-payment="<?= e($invoicePaymentPrefill['company_id']) ?>">
                         <?php elseif (!$isEditingInvoice): ?>
-                            <label class="field"><span>Pago asociado</span><select name="payment_id" id="invoiceManualPayment" aria-describedby="invoicePaymentCatalogStatus" disabled>
+                            <label class="field" data-invoice-associated-payment><span>Pago asociado</span><select name="payment_id" id="invoiceManualPayment" aria-describedby="invoicePaymentCatalogStatus" disabled>
                                 <option value="" data-exclude-from-count>Sin movimiento asociado</option>
                             </select><small id="invoicePaymentCatalogStatus" role="status"></small></label>
                         <?php endif; ?>
