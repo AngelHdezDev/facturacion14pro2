@@ -42,6 +42,7 @@
             <?php endif; ?>
             <form method="post" id="invoiceForm" data-confirm="<?= $isEditingInvoice ? '¿Guardar los cambios de la prefactura?' : '¿Guardar esta factura y todos sus conceptos?' ?>" data-confirm-title="Confirmar factura"<?= $isEditingInvoice ? ' data-invoice-draft="' . e(json_encode(App\PortalText::repairValues($invoiceDraft), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)) . '"' : '' ?>
                   <?= $invoiceReturningFromProvider && !$isEditingInvoice ? 'data-provider-return' : '' ?>
+                  <?php if ($invoicePaymentPrefill): ?> data-reconciliation-amount="<?= e($invoicePaymentPrefill['amount']) ?>"<?php endif; ?>
                   <?php if ($invoiceProviderReceiverId > 0): ?> data-provider-receiver="<?= $invoiceProviderReceiverId ?>"<?php endif; ?>>
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="<?= $isEditingInvoice ? 'invoice_update' : 'invoice_create' ?>">
                 <?php if ($isEditingInvoice): ?>
@@ -96,6 +97,9 @@
                 <section class="panel invoice-concepts-panel">
                     <div class="panel-heading"><div><p class="eyebrow">Partidas</p><h2>Conceptos de factura</h2><p class="panel-copy">Aquí se muestra el resumen. La configuración de cada partida se realiza en una ventana independiente.</p></div><div class="panel-actions"><button type="button" class="button" id="importInvoiceCapture" aria-haspopup="dialog" aria-controls="invoiceImportModal" disabled hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Importar captura</span></button><button type="button" class="button primary" id="addInvoiceConcept" aria-haspopup="dialog" aria-controls="invoiceConceptModal" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar concepto</span></button></div></div>
                     <div class="table-wrap"><table class="invoice-lines"><thead><tr><th>Concepto / descripción</th><th>Cantidad</th><th>P/U con IVA</th><th>IVA</th><th>Total</th><th>Acciones</th></tr></thead><tbody id="invoiceLines"><tr class="invoice-empty"><td colspan="6" class="empty" role="status"><?= $invoiceInitialCompanyId > 0 ? 'Cargando conceptos de la empresa emisora…' : 'Selecciona primero una empresa emisora.' ?></td></tr></tbody></table></div>
+                    <?php if ($invoicePaymentPrefill): ?>
+                        <p class="invoice-movement-total-status" data-invoice-movement-total-status role="status" hidden></p>
+                    <?php endif; ?>
                     <div class="invoice-summary"><div><span>Subtotal</span><strong id="invoiceSubtotal">$0.00</strong></div><div><span>IVA trasladado</span><strong id="invoiceTax">$0.00</strong></div><div data-invoice-advanced hidden><span>Retención IVA 4%</span><strong id="invoiceRetainedTax">$0.00</strong></div><div><span>Total</span><strong id="invoiceTotal">$0.00</strong></div>
                         <?php if ($isEditingInvoice): ?>
                             <button type="submit" class="button" data-invoice-submit disabled>Guardar cambios</button>

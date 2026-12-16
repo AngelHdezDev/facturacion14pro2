@@ -1289,6 +1289,12 @@ textarea:focus {
     font-variant-numeric: tabular-nums;
 }
 
+.invoice-movement-total-status {
+    margin: 0;
+    padding: 12px 24px;
+    color: var(--color-danger-dark);
+}
+
 .invoice-summary {
     display: flex;
     align-items: center;

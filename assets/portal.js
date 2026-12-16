@@ -862,9 +862,20 @@
 
     const missingInvoiceConceptMessage = 'Agrega al menos un concepto para guardar o timbrar la factura.';
     let invoiceDraftReady = !invoiceDraft;
+    let invoiceTotalCents = 0;
+    const invoiceMovementTotalStatus = invoiceForm?.querySelector('[data-invoice-movement-total-status]');
+    const invoiceMovementAmountCents = invoiceMovementTotalStatus
+        ? Math.round(Number(invoiceForm.dataset.reconciliationAmount) * 100) : null;
     const syncInvoiceSubmitActions = () => {
-        const canSubmit = invoiceDraftReady && invoiceConcept && !invoiceConcept.disabled
-            && invoiceLines?.querySelector('tr[data-invoice-line]');
+        const hasConcepts = Boolean(invoiceLines?.querySelector('tr[data-invoice-line]'));
+        const amountMismatch = invoiceMovementAmountCents !== null && invoiceTotalCents !== invoiceMovementAmountCents;
+        if (invoiceMovementTotalStatus) {
+            invoiceMovementTotalStatus.hidden = !hasConcepts || !amountMismatch;
+            invoiceMovementTotalStatus.textContent = amountMismatch
+                ? `El total de la factura debe ser igual al importe del movimiento (${invoiceMoney.format(invoiceMovementAmountCents / 100)}).`
+                : '';
+        }
+        const canSubmit = invoiceDraftReady && invoiceConcept && !invoiceConcept.disabled && hasConcepts && !amountMismatch;
         const hasReceiver = invoiceReceiver && !invoiceReceiver.disabled && Boolean(invoiceReceiver.value);
         invoiceForm?.querySelectorAll('[data-invoice-submit]').forEach((button) => {
             button.disabled = !canSubmit || (button.name === 'stamp_on_save' && !hasReceiver);
@@ -873,9 +884,9 @@
 
     const recalculateInvoice = () => {
         if (!invoiceLines) return;
-        syncInvoiceSubmitActions();
         let subtotal = 0;
         let taxTotal = 0;
+        let grossTotal = 0;
         let retainedTax = 0;
         const retainsVat = invoiceRetention?.value === 'Si';
         invoiceLines.querySelectorAll('tr[data-invoice-line]').forEach((row) => {
@@ -883,9 +894,10 @@
             const grossUnit = Number(row.querySelector('[name="unit_price[]"]').value) || 0;
             const taxRate = Number(row.querySelector('[name="tax_rate[]"]').value) || 0;
             const gross = Math.round(quantity * grossUnit * 100) / 100;
-            const net = Math.round((taxRate > 0 ? gross / (1 + taxRate / 100) : gross) * 100) / 100;
+            const net = Math.round(quantity * (taxRate > 0 ? grossUnit / (1 + taxRate / 100) : grossUnit) * 100) / 100;
             subtotal += net;
             taxTotal += gross - net;
+            grossTotal += gross;
             if (retainsVat && taxRate > 0) retainedTax += Math.round(net * 0.04 * 1000000) / 1000000;
             row.querySelector('[data-line-total]').textContent = invoiceMoney.format(gross);
         });
@@ -893,7 +905,9 @@
         document.getElementById('invoiceSubtotal').textContent = invoiceMoney.format(subtotal);
         document.getElementById('invoiceTax').textContent = invoiceMoney.format(taxTotal);
         document.getElementById('invoiceRetainedTax').textContent = invoiceMoney.format(-retainedTax);
-        document.getElementById('invoiceTotal').textContent = invoiceMoney.format(subtotal + taxTotal - retainedTax);
+        invoiceTotalCents = Math.round((grossTotal - retainedTax) * 100);
+        document.getElementById('invoiceTotal').textContent = invoiceMoney.format(invoiceTotalCents / 100);
+        syncInvoiceSubmitActions();
     };
 
     const setInvoiceConceptAvailability = (available) => {

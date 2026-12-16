@@ -785,7 +785,16 @@ try {
                         $invoiceId = (int) $id;
                         $savedRevision = invoice_repository()->updatePending($invoiceId, $_POST, requireReceiver: $stampOnSave);
                     } else {
-                        $invoiceId = invoice_repository()->create($_POST, $operatorId, $movementCompanyId, $movementPaymentId, requireReceiver: $stampOnSave);
+                        $sourcePaymentId = $movementPaymentId;
+                        if ($sourcePaymentId === null && isset($_GET['payment_id'])) {
+                            $sourcePaymentId = filter_var($_GET['payment_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                            if ($sourcePaymentId === false) {
+                                throw new RuntimeException('El movimiento seleccionado no es válido.');
+                            }
+                        }
+                        $invoiceId = invoice_repository()->create(
+                            $_POST, $operatorId, $movementCompanyId, $sourcePaymentId, requireReceiver: $stampOnSave
+                        );
                     }
                     if (!$stampOnSave) {
                         flash('success', $isEditingInvoice

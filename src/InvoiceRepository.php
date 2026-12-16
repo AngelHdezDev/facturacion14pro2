@@ -587,6 +587,7 @@ final class InvoiceRepository
         $statusPayment = 'Pagado';
         $voucherType = (string) ($input['voucher_type'] ?? 'I');
         $retention = (string) ($input['retention'] ?? 'No');
+        $isDeferred = false;
         if ($invoiceType === 'sencilla') {
             $methodId = $this->catalogIdByCode('metodos_pago', 'clave', 'PUE');
             $useId = $this->catalogIdByCode('catalogo_usos_cfdi', 'cod_sat', 'G03');
@@ -594,11 +595,11 @@ final class InvoiceRepository
             $voucherType = 'I';
             $retention = 'No';
         } elseif ($this->catalogCodeById('metodos_pago', 'clave', $methodId) === 'PPD') {
+            $isDeferred = true;
             $formId = $this->catalogIdByCode('formas_pago', 'clave', '99');
             $paymentId = 0;
-            $movementPaymentId = null;
         }
-        if ($movementPaymentId !== null && $paymentId !== $movementPaymentId) {
+        if ($movementPaymentId !== null && !$isDeferred && $paymentId !== $movementPaymentId) {
             throw new RuntimeException('La acción debe corresponder al depósito seleccionado.');
         }
         if (!in_array($voucherType, ['I', 'E', 'T', 'N', 'P'], true) || !in_array($retention, ['No', 'Si'], true)) {
@@ -708,14 +709,15 @@ final class InvoiceRepository
                 'invoice_type' => $invoiceType]);
             $invoiceId = (int) $this->pdo->lastInsertId();
             $this->updateDraftDetails($invoiceId, [], $details);
-            if ($paymentId > 0) {
+            $paymentToValidate = $movementPaymentId ?? $paymentId;
+            if ($paymentToValidate > 0) {
                 $scope = $this->portal === null ? '' : " AND status = 'asignado'
                     AND tipo_movimiento <> 'Abono por comisión' AND banco NOT IN ('STP', '99')"
                     . $this->portal->scope('nombre');
-                $payment = $this->pdo->prepare('SELECT id, tipo_movimiento, id_factura, id_factura_res,
+                $payment = $this->pdo->prepare('SELECT id, monto, tipo_movimiento, id_factura, id_factura_res,
                     CAST(COALESCE((SELECT ca.razon FROM captura ca WHERE ca.id = pagos.id_captura), pagos.empresa) AS UNSIGNED) AS company_id
                     FROM pagos WHERE id = :id' . $scope . ' FOR UPDATE');
-                $payment->execute(['id' => $paymentId]);
+                $payment->execute(['id' => $paymentToValidate]);
                 $row = $payment->fetch();
                 if (!$row) {
                     throw new RuntimeException('El pago asociado no existe.');
@@ -733,6 +735,11 @@ final class InvoiceRepository
                 if (self::positiveIntegerReference($row['id_factura_res'] ?? null) > 0) {
                     throw new RuntimeException('El pago seleccionado ya está relacionado con un complemento de pago.');
                 }
+                if ($movementPaymentId !== null && $payableTotal !== round(abs((float) $row['monto']), 2)) {
+                    throw new RuntimeException('El total de la factura debe ser igual al importe del movimiento.');
+                }
+            }
+            if ($paymentId > 0) {
                 $this->pdo->prepare('UPDATE pagos SET id_factura = :invoice WHERE id = :payment')->execute(['invoice' => $invoiceId, 'payment' => $paymentId]);
                 $this->pdo->prepare('UPDATE facturas SET id_pago = :payment WHERE id = :invoice')->execute(['payment' => $paymentId, 'invoice' => $invoiceId]);
             }
