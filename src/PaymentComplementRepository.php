@@ -113,7 +113,9 @@ final class PaymentComplementRepository
             cc.razon_social AS receptor, cc.rfc, fp.forma_pago"
             . self::LIST_FROM . "
             LEFT JOIN formas_pago fp ON fp.id = fc.forma_pago
-            {$where} ORDER BY fc.id DESC{$pagination}");
+            {$where}
+            ORDER BY CASE WHEN TRIM(COALESCE(fc.uuid, '')) <> '' THEN fc.fecha_timbrado END DESC,
+                fc.id DESC{$pagination}");
         $query->execute($params);
         return $query->fetchAll();
     }
@@ -429,7 +431,7 @@ final class PaymentComplementRepository
               AND UPPER(TRIM(cc.rfc)) = :receiver_rfc
               AND " . self::PENDING_PPD . "
               AND {$balanceCondition}
-            ORDER BY f.fecha_timbrado ASC, f.id ASC");
+            ORDER BY f.fecha_timbrado DESC, f.id DESC");
         $params = [
             'company' => $companyId,
             'receiver_rfc' => $receiverRfc,
@@ -511,7 +513,8 @@ final class PaymentComplementRepository
             LEFT JOIN facturas f ON f.id = rel.id_factura
             LEFT JOIN clientes c ON c.id = f.nombre
             LEFT JOIN empresas e ON e.id = f.razon
-            WHERE rel.id_complemento = :id' . ($this->portal?->scope('f.nombre') ?? '') . ' ORDER BY rel.id');
+            WHERE rel.id_complemento = :id' . ($this->portal?->scope('f.nombre') ?? '') . '
+            ORDER BY f.fecha_timbrado DESC, f.id DESC, rel.id DESC');
         $relations->execute(['id' => $id]);
         $complement['relations'] = $relations->fetchAll();
         return $complement;

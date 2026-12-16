@@ -265,6 +265,7 @@ final class InvoiceRepository
             LEFT JOIN metodos_pago mp ON mp.id = f.metodo_pago
             LEFT JOIN usuarios u ON u.id = f.usuario_crea ' . ($paymentSql['join'] ?? '');
         $pagination = $limit === null ? '' : " LIMIT {$limit} OFFSET {$offset}";
+        $order = $pendingStampOnly ? 'f.id DESC' : 'f.fecha_timbrado DESC, f.id DESC';
         $query = $this->pdo->prepare('SELECT f.id, f.fecha, f.fecha_timbrado, f.serie, f.folio, f.total_iva, f.uuid, f.token,
             f.sello_sat, f.cancelado, f.desactivado, f.retencion_isr_tasa, f.retencion_iva_tasa,
             CASE WHEN TRIM(COALESCE(f.xml_firmado, "")) <> "" THEN 1 ELSE 0 END AS has_signed_xml,
@@ -275,7 +276,7 @@ final class InvoiceRepository
             c.nombre AS cliente, c.correo AS cliente_correo,
             e.razon AS empresa, cc.razon_social AS receptor, cc.rfc,
             fp.forma_pago, mp.metodo_pago, mp.clave AS method_code, COALESCE(u.nombre, "AUTO") AS usuario' .
-            $joins . $where . ' ORDER BY f.id DESC' . $pagination);
+            $joins . $where . ' ORDER BY ' . $order . $pagination);
         $query->execute($params);
         return $query->fetchAll();
     }
@@ -444,7 +445,7 @@ final class InvoiceRepository
             INNER JOIN facturas_complementos fc ON fc.id = rel.id_complemento
             WHERE rel.id_factura = :invoice AND TRIM(COALESCE(fc.uuid, \'\')) <> \'\''
             . ($this->portal?->scope('fc.nombre', 'fc.razon') ?? '') . '
-            ORDER BY rel.num_pago ASC, rel.id ASC');
+            ORDER BY fc.fecha_timbrado DESC, fc.id DESC, rel.id DESC');
         $relationsQuery->execute(['invoice' => $invoiceId]);
         $relations = $relationsQuery->fetchAll();
         $paid = (float) $invoice['total_paid'];
