@@ -827,6 +827,7 @@
             paymentFormBeforePpd ??= invoicePaymentForm.value;
             invoicePaymentForm.value = options.find((option) => option.dataset.code === '99')?.value || '';
             invoiceFixedPaymentForm.value = invoicePaymentForm.value;
+            syncInvoiceSubmitActions();
             return;
         }
         if (paymentFormBeforePpd !== null) {
@@ -836,6 +837,7 @@
         if (invoicePaymentForm.selectedOptions[0]?.disabled) {
             invoicePaymentForm.value = options.find((option) => option.value && !option.disabled)?.value || '';
         }
+        syncInvoiceSubmitActions();
     };
 
     const syncInvoiceType = () => {
@@ -864,15 +866,19 @@
     let invoiceDraftReady = !invoiceDraft;
     let invoiceTotalCents = 0;
     const invoiceMovementTotalStatus = invoiceForm?.querySelector('[data-invoice-movement-total-status]');
-    const invoiceMovementAmountCents = invoiceMovementTotalStatus
-        ? Math.round(Number(invoiceForm.dataset.reconciliationAmount) * 100) : null;
+    const invoiceMovementAmountCents = () => {
+        const amount = invoiceForm?.dataset.reconciliationAmount
+            ?? invoiceManualPayment?.selectedOptions[0]?.dataset.amount;
+        return amount === undefined ? null : Math.round(Number(amount) * 100);
+    };
     const syncInvoiceSubmitActions = () => {
         const hasConcepts = Boolean(invoiceLines?.querySelector('tr[data-invoice-line]'));
-        const amountMismatch = invoiceMovementAmountCents !== null && invoiceTotalCents !== invoiceMovementAmountCents;
+        const movementAmount = invoiceMovementAmountCents();
+        const amountMismatch = movementAmount !== null && invoiceTotalCents !== movementAmount;
         if (invoiceMovementTotalStatus) {
             invoiceMovementTotalStatus.hidden = !hasConcepts || !amountMismatch;
             invoiceMovementTotalStatus.textContent = amountMismatch
-                ? `El total de la factura debe ser igual al importe del movimiento (${invoiceMoney.format(invoiceMovementAmountCents / 100)}).`
+                ? `El total de la factura debe ser igual al importe del movimiento (${invoiceMoney.format(movementAmount / 100)}).`
                 : '';
         }
         const canSubmit = invoiceDraftReady && invoiceConcept && !invoiceConcept.disabled && hasConcepts && !amountMismatch;
@@ -882,30 +888,45 @@
         });
     };
 
-    const recalculateInvoice = () => {
-        if (!invoiceLines) return;
+    const invoiceLineAmounts = ({quantity, price, tax}) => {
+        const gross = Math.round(quantity * price * 100) / 100;
+        const net = Math.round(quantity * (tax > 0 ? price / (1 + tax / 100) : price) * 100) / 100;
+        const retained = invoiceRetention?.value === 'Si' && tax > 0
+            ? Math.round(net * 0.04 * 1000000) / 1000000 : 0;
+        return {gross, net, retained};
+    };
+
+    const invoiceRowAmounts = (row) => invoiceLineAmounts({
+        quantity: Number(row.querySelector('[name="quantity[]"]').value),
+        price: Number(row.querySelector('[name="unit_price[]"]').value),
+        tax: Number(row.querySelector('[name="tax_rate[]"]').value),
+    });
+
+    const invoiceTotals = (lines) => {
         let subtotal = 0;
-        let taxTotal = 0;
         let grossTotal = 0;
         let retainedTax = 0;
-        const retainsVat = invoiceRetention?.value === 'Si';
-        invoiceLines.querySelectorAll('tr[data-invoice-line]').forEach((row) => {
-            const quantity = Number(row.querySelector('[name="quantity[]"]').value) || 0;
-            const grossUnit = Number(row.querySelector('[name="unit_price[]"]').value) || 0;
-            const taxRate = Number(row.querySelector('[name="tax_rate[]"]').value) || 0;
-            const gross = Math.round(quantity * grossUnit * 100) / 100;
-            const net = Math.round(quantity * (taxRate > 0 ? grossUnit / (1 + taxRate / 100) : grossUnit) * 100) / 100;
+        lines.forEach(({gross, net, retained}) => {
             subtotal += net;
-            taxTotal += gross - net;
             grossTotal += gross;
-            if (retainsVat && taxRate > 0) retainedTax += Math.round(net * 0.04 * 1000000) / 1000000;
-            row.querySelector('[data-line-total]').textContent = invoiceMoney.format(gross);
+            retainedTax += retained;
         });
         retainedTax = Math.round(retainedTax * 100) / 100;
+        return {subtotal, taxTotal: grossTotal - subtotal, retainedTax, totalCents: Math.round((grossTotal - retainedTax) * 100)};
+    };
+
+    const recalculateInvoice = () => {
+        if (!invoiceLines) return;
+        const lines = Array.from(invoiceLines.querySelectorAll('tr[data-invoice-line]'), (row) => {
+            const amounts = invoiceRowAmounts(row);
+            row.querySelector('[data-line-total]').textContent = invoiceMoney.format(amounts.gross);
+            return amounts;
+        });
+        const {subtotal, taxTotal, retainedTax, totalCents} = invoiceTotals(lines);
         document.getElementById('invoiceSubtotal').textContent = invoiceMoney.format(subtotal);
         document.getElementById('invoiceTax').textContent = invoiceMoney.format(taxTotal);
         document.getElementById('invoiceRetainedTax').textContent = invoiceMoney.format(-retainedTax);
-        invoiceTotalCents = Math.round((grossTotal - retainedTax) * 100);
+        invoiceTotalCents = totalCents;
         document.getElementById('invoiceTotal').textContent = invoiceMoney.format(invoiceTotalCents / 100);
         syncInvoiceSubmitActions();
     };
@@ -1052,6 +1073,7 @@
         select.options.length = 1;
         select.value = '';
         select.disabled = true;
+        if (module === 'invoice') syncInvoiceSubmitActions();
         if (!companyId) {
             status.textContent = 'Selecciona una empresa emisora para consultar sus movimientos.';
             return;
@@ -1073,7 +1095,11 @@
             if (!response.ok || !result?.ok || !Array.isArray(result.data)) {
                 throw new Error('No fue posible consultar los movimientos.');
             }
-            result.data.forEach(({id, label}) => select.add(new Option(label, id)));
+            result.data.forEach(({id, label, amount}) => {
+                const option = new Option(label, id);
+                if (Number.isFinite(amount)) option.dataset.amount = String(amount);
+                select.add(option);
+            });
             if (result.data.some(({id}) => String(id) === String(preferredPaymentId))) {
                 select.value = String(preferredPaymentId);
             }
@@ -1104,6 +1130,7 @@
         syncInvoiceSubmitActions();
     });
     invoiceTypeSwitch?.addEventListener('change', syncInvoiceType);
+    invoiceManualPayment?.addEventListener('change', syncInvoiceSubmitActions);
     invoiceMethod?.addEventListener('change', syncInvoicePaymentFields);
     invoiceCompany?.addEventListener('change', () => {
         if (invoiceConceptModal && !invoiceConceptModal.hidden) closeInvoiceConceptModal();
@@ -1163,15 +1190,32 @@
         loadInvoicePayments(providerDraft?.payment_id);
     }
 
+    const invoiceAmountLimitMessage = (additionalLines, excludedRow = null) => {
+        const movementAmount = invoiceMovementAmountCents();
+        if (movementAmount === null) return '';
+        const lines = Array.from(invoiceLines.querySelectorAll('tr[data-invoice-line]'))
+            .filter((row) => row !== excludedRow).map(invoiceRowAmounts);
+        const {totalCents} = invoiceTotals(lines.concat(additionalLines.map(invoiceLineAmounts)));
+        return totalCents > movementAmount
+            ? `El total de la factura no puede superar el importe del movimiento (${invoiceMoney.format(movementAmount / 100)}).`
+            : '';
+    };
+
     const updateInvoiceConceptPreview = () => {
         if (!invoiceConceptPreviewTotal) return;
         const quantity = Number(invoiceConceptQuantity?.value) || 0;
         const total = Number(invoiceConceptPrice?.value) || 0;
         invoiceConceptPreviewTotal.textContent = invoiceMoney.format(quantity > 0 ? total / quantity : 0);
+        const message = quantity > 0 && invoiceConcept?.value
+            ? invoiceAmountLimitMessage([{quantity, price: (total / quantity).toFixed(6), tax: Number(invoiceConceptTax.value)}], editingInvoiceLine)
+            : '';
+        invoiceConceptPrice.setCustomValidity(message);
+        const status = document.getElementById('invoiceConceptAmountStatus');
+        if (status) status.textContent = message;
     };
 
     const defaultInvoiceConceptTotal = () => invoiceLines?.querySelector('tr[data-invoice-line]')
-        ? '0' : invoiceForm?.dataset.reconciliationAmount || '0';
+        ? '0' : String((invoiceMovementAmountCents() ?? 0) / 100);
 
     const configureInvoiceConcept = (useDefaults = true) => {
         const option = invoiceConcept?.options[invoiceConcept.selectedIndex];
@@ -1197,7 +1241,7 @@
             if (!appliesTax) invoiceConceptTax.value = '0';
             else if (useDefaults) invoiceConceptTax.value = option.dataset.tax || '16';
         }
-        if (invoiceConceptHint) invoiceConceptHint.textContent = 'Cantidad y total libres; el precio unitario se calcula automáticamente sin mínimos ni máximos del catálogo.';
+        if (invoiceConceptHint) invoiceConceptHint.textContent = 'El precio unitario se calcula automáticamente con la cantidad y el total capturados.';
         updateInvoiceConceptPreview();
     };
 
@@ -1442,6 +1486,11 @@
             setInvoiceImportStatus(`La plantilla no contiene conceptos válidos para la empresa seleccionada.${detail}`, 'error');
             return;
         }
+        const limitMessage = invoiceAmountLimitMessage(imported.map(({values}) => values));
+        if (limitMessage) {
+            setInvoiceImportStatus(limitMessage, 'error');
+            return;
+        }
 
         invoiceLines.querySelector('.invoice-empty')?.remove();
         imported.forEach(({option, values}) => {
@@ -1494,6 +1543,7 @@
     });
     invoiceConcept?.addEventListener('change', () => configureInvoiceConcept(true));
     [invoiceConceptQuantity, invoiceConceptPrice].forEach((control) => control?.addEventListener('input', updateInvoiceConceptPreview));
+    invoiceConceptTax?.addEventListener('change', updateInvoiceConceptPreview);
     invoiceConceptClose?.addEventListener('click', closeInvoiceConceptModal);
     invoiceConceptCancel?.addEventListener('click', closeInvoiceConceptModal);
     invoiceConceptModal?.addEventListener('click', (event) => {
@@ -1525,6 +1575,7 @@
             showToast('Selecciona un concepto.', 'error');
             return;
         }
+        updateInvoiceConceptPreview();
         const controls = [invoiceConceptDescription, invoiceConceptQuantity, invoiceConceptPrice];
         const invalid = controls.find((control) => !control?.checkValidity());
         if (invalid) {

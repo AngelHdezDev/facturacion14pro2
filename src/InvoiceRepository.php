@@ -735,7 +735,7 @@ final class InvoiceRepository
                 if (self::positiveIntegerReference($row['id_factura_res'] ?? null) > 0) {
                     throw new RuntimeException('El pago seleccionado ya está relacionado con un complemento de pago.');
                 }
-                if ($movementPaymentId !== null && $payableTotal !== round(abs((float) $row['monto']), 2)) {
+                if ($payableTotal !== round(abs((float) $row['monto']), 2)) {
                     throw new RuntimeException('El total de la factura debe ser igual al importe del movimiento.');
                 }
             }

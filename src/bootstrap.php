@@ -319,6 +319,7 @@ function payment_movement_options(array $movements): array
 {
     return array_map(static fn (array $movement): array => [
         'id' => (int) $movement['id'],
+        'amount' => round(abs((float) $movement['amount']), 2),
         'label' => payment_movement_label(
             (int) $movement['id'], (string) $movement['tipo_movimiento'], $movement['amount'], $movement['bank_date'] ?? null
         ),
