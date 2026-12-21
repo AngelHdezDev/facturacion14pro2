@@ -1272,13 +1272,16 @@
             invoiceConceptTitle.textContent = 'Editar concepto';
             saveInvoiceConcept.textContent = 'Guardar cambios';
         } else {
-            invoiceConcept.value = '';
-            configureInvoiceConcept(true);
+            const firstConcept = invoicePrefilledPayment
+                ? Array.from(invoiceConcept.options).find((option) => option.value && !option.disabled)
+                : null;
+            invoiceConcept.value = firstConcept?.value ?? '';
             invoiceConceptQuantity.value = '1';
             invoiceConceptPrice.value = defaultInvoiceConceptTotal();
             invoiceConceptTax.value = '16';
             invoiceConceptTitle.textContent = 'Agregar concepto';
             saveInvoiceConcept.textContent = 'Agregar al resumen';
+            invoiceConcept.dispatchEvent(new Event('change', {bubbles: true}));
         }
         updateInvoiceConceptPreview();
         invoiceConceptModal.hidden = false;
