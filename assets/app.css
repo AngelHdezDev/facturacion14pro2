@@ -11626,6 +11626,8 @@ main::before {
 
 .portal-logo img {
     display: block;
+    width: 64px;
+    height: 64px;
     object-fit: contain;
 }
 
@@ -11858,6 +11860,11 @@ main::before {
 }
 
 @media (max-width: 690px) {
+    .portal-logo img {
+        width: 54px;
+        height: 54px;
+    }
+
     .portal-page .portal-module-header {
         align-items: flex-start;
         flex-direction: column;

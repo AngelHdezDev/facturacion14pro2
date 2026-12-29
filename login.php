@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <base href="<?= e(app_url('/')) ?>">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-facturacion14.png">
+    <link rel="icon" type="image/svg+xml" sizes="any" href="assets/logo-facturacion14.svg">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon-facturacion14.png">
     <title>Acceso · Sistema 14</title>
     <link rel="stylesheet" href="assets/theme.css">
@@ -14,7 +15,7 @@
 <main class="login-shell">
     <section class="login-card" aria-labelledby="loginTitle">
         <header class="login-brand">
-            <img src="assets/logo-facturacion14.png" alt="Facturación14">
+            <img src="assets/logo-facturacion14.svg" alt="Facturación14">
         </header>
 
         <?php if ($step === '2fa'): ?>

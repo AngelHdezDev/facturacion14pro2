@@ -4,7 +4,7 @@ $showCompanySwitcher = $hasWallet && strtolower(trim((string) ($signedUser['type
 ?>
 <header class="portal-header">
     <a class="portal-logo" href="<?= e(app_url(PORTAL_HOME)) ?>" aria-label="Ir a Facturas">
-        <img src="assets/logo-facturacion14.png" alt="Facturación14" width="48" height="48">
+        <img src="assets/logo-facturacion14.svg" alt="Facturación14" width="64" height="64">
     </a>
     <div class="portal-header-tools">
         <?php if ($showCompanySwitcher): ?>

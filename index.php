@@ -1038,6 +1038,7 @@ $passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentia
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <base href="<?= e(app_url('/')) ?>">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-facturacion14.png">
+    <link rel="icon" type="image/svg+xml" sizes="any" href="assets/logo-facturacion14.svg">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon-facturacion14.png">
     <title><?= e($pageTitle) ?> · <?= $totalInvoice ? 'Total Invoice' : 'Sistema 14' ?></title>
     <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
@@ -1178,7 +1179,7 @@ $passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentia
 
 <div class="system-loader" id="systemLoader" role="status" aria-live="polite" aria-busy="true" hidden>
     <div class="system-loader-card">
-        <span class="system-loader-emblem" aria-hidden="true"><img src="assets/logo-facturacion14.png" alt=""></span>
+        <span class="system-loader-emblem" aria-hidden="true"><img src="assets/logo-facturacion14.svg" alt=""></span>
         <div class="system-loader-copy"><strong id="systemLoaderTitle">Cargando módulo</strong><p id="systemLoaderMessage">Preparando la información solicitada…</p></div>
         <span class="system-loader-progress" aria-hidden="true"></span>
     </div>
