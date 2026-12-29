@@ -6140,7 +6140,8 @@ body.has-invoice-email-modal {
 
 .system-loader-emblem::before {
     position: absolute;
-    inset: -1px;
+    z-index: 1;
+    inset: 0;
     border: 2px solid transparent;
     border-top-color: var(--color-primary);
     border-right-color: #246c8f;
@@ -6150,8 +6151,9 @@ body.has-invoice-email-modal {
 }
 
 .system-loader-emblem img {
-    width: 50px;
+    width: 40px;
     height: auto;
+    border-radius: 8px;
     filter: drop-shadow(0 4px 12px rgba(245, 102, 0, 0.22));
 }
 

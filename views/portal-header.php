@@ -1,17 +1,20 @@
 <?php
 $signedUser = current_user();
-$activeCompany = client_portal_access()->activeCompany();
+$showCompanySwitcher = $hasWallet && strtolower(trim((string) ($signedUser['type'] ?? ''))) === 'cliente';
 ?>
 <header class="portal-header">
     <a class="portal-logo" href="<?= e(app_url(PORTAL_HOME)) ?>" aria-label="Ir a Facturas">
         <img src="assets/logo-facturacion14.png" alt="Facturación14" width="48" height="48">
     </a>
     <div class="portal-header-tools">
-        <?php if ($hasWallet): ?>
+        <?php if ($showCompanySwitcher): ?>
+            <?php $activeCompany = client_portal_access()->activeCompany(); ?>
             <a class="portal-wallet" href="?company_context=select" title="Cambiar empresa"<?= $companyModule ? ' aria-current="page"' : '' ?>>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="5" y="6" width="14" height="14" rx="2"/><path d="M9 6V4h6v2m-6 5h6m-6 4h6"/></svg>
                 <span><?= e($activeCompany['razon'] ?? 'Todas mis empresas') ?></span>
             </a>
+        <?php endif; ?>
+        <?php if ($hasWallet): ?>
             <button type="button" class="portal-search" data-global-search-open aria-label="Búsqueda general (Ctrl K)" aria-haspopup="dialog" aria-controls="global-search-dialog">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
             </button>
