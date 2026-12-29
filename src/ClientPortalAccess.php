@@ -16,12 +16,23 @@ final class ClientPortalAccess
         private readonly PDO $pdo,
         private readonly int $userId,
         public readonly int $walletId,
-        private int $requestedCompanyId = 0
+        private int $requestedCompanyId = 0,
+        public readonly bool $totalInvoice = false
     )
     {
     }
 
     public static function canAccessRole(string $role): bool
+    {
+        return trim($role) !== '';
+    }
+
+    public static function isTotalInvoiceRole(string $role): bool
+    {
+        return self::canAccessRole($role) && strtolower(trim($role)) !== 'cliente';
+    }
+
+    public static function canAccessClientFeatures(string $role): bool
     {
         return strtolower(trim($role)) === 'cliente' || self::isAdministratorRole($role);
     }
@@ -31,12 +42,14 @@ final class ClientPortalAccess
         return in_array(strtolower(trim($role)), ['administrador', 'administrador_b'], true);
     }
 
-    public static function load(PDO $pdo, int $userId, int $companyId = 0): self
+    public static function load(PDO $pdo, int $userId, int $companyId = 0, bool $fiscal = false): self
     {
-        $query = $pdo->prepare('SELECT c.id FROM usuarios u
-            INNER JOIN clientes c ON c.id = u.cliente WHERE u.id = :user');
+        $query = $pdo->prepare('SELECT c.id, u.tipo FROM usuarios u
+            LEFT JOIN clientes c ON c.id = u.cliente WHERE u.id = :user');
         $query->execute(['user' => $userId]);
-        return new self($pdo, $userId, (int) $query->fetchColumn(), $companyId);
+        $account = $query->fetch();
+        $totalInvoice = $fiscal && self::isTotalInvoiceRole((string) ($account['tipo'] ?? ''));
+        return new self($pdo, $userId, (int) ($account['id'] ?? 0), $totalInvoice ? 0 : $companyId, $totalInvoice);
     }
 
     public static function allowsRoute(array $query, string $method): bool
@@ -95,6 +108,9 @@ final class ClientPortalAccess
     public function companies(): array
     {
         if ($this->companies === null) {
+            if ($this->totalInvoice) {
+                return $this->companies = $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon, id')->fetchAll();
+            }
             $query = $this->pdo->prepare('SELECT e.id, e.razon, e.rfc, cc.id AS receiver_id, cc.clave_corta
                 FROM empresas e
                 LEFT JOIN claves_cortas cc ON cc.id = (
@@ -116,7 +132,7 @@ final class ClientPortalAccess
         if ($this->movementCompany !== null) {
             return $this->movementCompany;
         }
-        if ($this->requestedCompanyId <= 0 || $this->walletId <= 0) {
+        if ($this->requestedCompanyId <= 0 || (!$this->totalInvoice && $this->walletId <= 0)) {
             return null;
         }
         foreach ($this->companies() as $company) {
@@ -147,6 +163,9 @@ final class ClientPortalAccess
 
     public function walletOptions(): array
     {
+        if ($this->totalInvoice) {
+            return $this->pdo->query('SELECT id, nombre FROM clientes ORDER BY nombre, id')->fetchAll();
+        }
         $query = $this->pdo->prepare('SELECT id, nombre FROM clientes WHERE id = :wallet');
         $query->execute(['wallet' => $this->walletId]);
         return $query->fetchAll();
@@ -154,7 +173,7 @@ final class ClientPortalAccess
 
     public function canIssue(int $companyId): bool
     {
-        return $this->walletId > 0 && $companyId > 0
+        return ($this->totalInvoice || $this->walletId > 0) && $companyId > 0
             && ((int) ($this->movementCompany['id'] ?? 0) === $companyId
                 || in_array($companyId, array_map('intval', array_column($this->companies(), 'id')), true));
     }
@@ -217,6 +236,17 @@ final class ClientPortalAccess
 
     public function assertWallet(mixed $walletId): void
     {
+        if ($this->totalInvoice) {
+            $walletId = filter_var($walletId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($walletId !== false) {
+                $query = $this->pdo->prepare('SELECT 1 FROM clientes WHERE id = :wallet');
+                $query->execute(['wallet' => $walletId]);
+                if ($query->fetchColumn() !== false) {
+                    return;
+                }
+            }
+            throw new RuntimeException('Selecciona una cartera válida.');
+        }
         if ($this->walletId <= 0 || (string) $walletId !== (string) $this->walletId) {
             throw new RuntimeException('El registro no está disponible para tu cartera.');
         }
@@ -224,6 +254,10 @@ final class ClientPortalAccess
 
     public function scope(string $column, ?string $companyColumn = null): string
     {
+        if ($this->totalInvoice) {
+            $company = $this->activeCompany();
+            return $companyColumn === null || $company === null ? '' : ' AND ' . $this->companyCondition($companyColumn);
+        }
         // El ID se obtiene de la base de datos y se convierte a entero al cargar el usuario.
         if ($this->walletId <= 0) {
             return ' AND 1 = 0';
@@ -254,23 +288,24 @@ final class ClientPortalAccess
     public function assertDocument(string $kind, int $id, bool $issuing = false): void
     {
         $table = $this->documentTable($kind);
-        $query = $this->pdo->prepare("SELECT razon FROM {$table} WHERE id = :id"
+        $query = $this->pdo->prepare("SELECT razon, nombre FROM {$table} WHERE id = :id"
             . ($kind === 'factura' ? ' AND COALESCE(desactivado, 0) = 0' : '')
             . $this->scope('nombre', 'razon'));
         $query->execute(['id' => $id]);
-        $companyId = $query->fetchColumn();
-        if ($companyId === false) {
+        $document = $query->fetch();
+        if (!$document) {
             throw new RuntimeException('El documento no está disponible para tu cartera y empresa seleccionada.');
         }
         if ($issuing) {
-            $this->assertCompany((int) $companyId);
+            $this->assertCompany((int) $document['razon']);
         }
         if ($kind === 'complemento') {
+            $walletId = $this->totalInvoice ? (int) $document['nombre'] : $this->walletId;
             $relations = $this->pdo->prepare('SELECT 1 FROM facturar_rel_complementos rel
                 WHERE rel.id_complemento = :id AND NOT EXISTS (
-                    SELECT 1 FROM facturas f WHERE f.id = rel.id_factura' . $this->scope('f.nombre') . '
+                    SELECT 1 FROM facturas f WHERE f.id = rel.id_factura AND f.nombre = :wallet
                 ) LIMIT 1');
-            $relations->execute(['id' => $id]);
+            $relations->execute(['id' => $id, 'wallet' => (string) $walletId]);
             if ($relations->fetchColumn() !== false) {
                 throw new RuntimeException('El archivo completo requiere revisión de un administrador porque incluye facturas fuera de tu cartera.');
             }

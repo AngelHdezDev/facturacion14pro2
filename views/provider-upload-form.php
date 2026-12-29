@@ -8,6 +8,16 @@
     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
     <input type="hidden" name="action" value="provider_upload">
     <?php if ($providerInDialog): ?><input type="hidden" name="provider_company_id" value="<?= $invoiceInitialCompanyId ?>"><?php endif; ?>
+    <?php if ($totalInvoice && $providerInDialog): ?>
+        <input type="hidden" name="provider_client_id" value="<?= e($invoiceInitialClientId) ?>">
+    <?php elseif ($totalInvoice): ?>
+        <label class="field"><span>Cartera *</span><select name="provider_client_id" required>
+            <option value="">Seleccionar…</option>
+            <?php foreach ($clientPortal->walletOptions() as $wallet): ?>
+                <option value="<?= e($wallet['id']) ?>"><?= e($wallet['nombre']) ?></option>
+            <?php endforeach; ?>
+        </select></label>
+    <?php endif; ?>
     <label class="field provider-upload-field">
         <span>Archivo</span>
         <input type="file" name="provider_document" accept="application/pdf,image/jpeg,image/png" aria-describedby="provider-document-help provider-document-age" required>

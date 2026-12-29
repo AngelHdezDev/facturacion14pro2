@@ -168,7 +168,7 @@ final class PaymentComplementRepository
     {
         $companies = $this->portal?->companiesInContext() ?? $this->pdo->query('SELECT id, razon, rfc FROM empresas ORDER BY razon')->fetchAll();
         $clientId ??= $this->portal?->walletId;
-        if ($clientId !== null) {
+        if ($clientId !== null && !$this->portal?->totalInvoice) {
             $allowed = $this->issuersAllowedToCreate($clientId, array_column($companies, 'id'));
             $eligible = array_flip($this->companyIdsWithAvailableInvoices($clientId, $allowed, $movementAmount));
             $companies = array_values(array_filter($companies, static fn (array $company): bool => isset($eligible[(int) $company['id']])));
@@ -209,7 +209,7 @@ final class PaymentComplementRepository
 
     private function issuersAllowedToCreate(int $clientId, array $companyIds): array
     {
-        if ($companyIds === [] || $this->portal === null) {
+        if ($companyIds === [] || $this->portal === null || $this->portal->totalInvoice) {
             return $companyIds;
         }
         $this->portal->assertWallet($clientId);
@@ -227,7 +227,6 @@ final class PaymentComplementRepository
         $this->portal?->assertWallet($clientId);
         if ($companyId > 0) {
             $this->portal?->assertCompanyInContext($companyId);
-            $scope = $this->portal?->scope('f.nombre') ?? '';
             $pending = self::PENDING_PPD;
             $activeRelations = self::ACTIVE_RELATIONS;
             $balanceCondition = self::invoiceBalanceCondition('pagos_factura.total_pagado', $movementAmount);
@@ -247,7 +246,7 @@ final class PaymentComplementRepository
                         SELECT rel.id_factura, SUM(rel.monto) AS total_pagado
                         FROM {$activeRelations} GROUP BY rel.id_factura
                     ) pagos_factura ON pagos_factura.id_factura = f.id
-                    WHERE f.razon = :company{$scope}
+                    WHERE f.razon = :company AND f.nombre = :invoice_wallet
                       AND {$pending}
                       AND TRIM(COALESCE(f.id_clave_corta, '')) <> ''
                       AND TRIM(COALESCE(invoice_cc.rfc, '')) <> ''
@@ -257,7 +256,7 @@ final class PaymentComplementRepository
                 WHERE cc.id_cliente = :client
                 ORDER BY cc.razon_social
                 SQL);
-            $params = ['client' => $clientId, 'company' => $companyId];
+            $params = ['client' => $clientId, 'company' => $companyId, 'invoice_wallet' => (string) $clientId];
             if ($movementAmount !== null) $params['movement_amount'] = $movementAmount;
             $query->execute($params);
         } else {
@@ -279,7 +278,7 @@ final class PaymentComplementRepository
         return $receivers;
     }
 
-    public function invoiceByUuid(string $uuid, int $manualCompanyId = 0, int $receiverId = 0): ?array
+    public function invoiceByUuid(string $uuid, int $manualCompanyId = 0, int $receiverId = 0, ?int $clientId = null): ?array
     {
         if ($manualCompanyId > 0) {
             $this->portal?->assertCompanyInContext($manualCompanyId);
@@ -291,6 +290,9 @@ final class PaymentComplementRepository
         $invoice = $this->findInvoice('UPPER(f.uuid) = :value', $uuid);
         if (!$invoice) {
             return null;
+        }
+        if ($clientId !== null && (int) $invoice['client_id'] !== $clientId) {
+            throw new RuntimeException('La factura no pertenece a la cartera seleccionada.');
         }
         if ($receiverId > 0) {
             $receiverRfc = $this->receiverRfcForClient((int) $invoice['client_id'], $receiverId);
@@ -404,12 +406,11 @@ final class PaymentComplementRepository
         $this->assertReference('empresas', $companyId, 'empresa emisora');
         $receiverRfc = $this->receiverRfcForClient($clientId, $receiverId);
         $payment = $paymentId > 0 ? $this->paymentPrefill($paymentId) : null;
-        if ($payment !== null && $payment['client_id'] !== $clientId) {
-            throw new RuntimeException('El movimiento no pertenece a la cartera seleccionada.');
+        if ($payment !== null && ($payment['client_id'] !== $clientId || $payment['company_id'] !== $companyId)) {
+            throw new RuntimeException('El movimiento no pertenece a la cartera y emisora seleccionadas.');
         }
         $movementAmount = $payment['movement_amount'] ?? null;
         $balanceCondition = self::invoiceBalanceCondition('rel.pagado', $movementAmount);
-        $scope = $this->portal?->scope('f.nombre') ?? '';
 
         $query = $this->pdo->prepare("SELECT f.id, f.uuid, f.serie, f.folio, f.total_iva,
                 f.xml_firmado, f.retencion_transporte, f.xml_total, f.xml_subtotal,
@@ -427,13 +428,14 @@ final class PaymentComplementRepository
                 FROM " . self::ACTIVE_RELATIONS . "
                 GROUP BY rel.id_factura
             ) rel ON rel.id_factura = f.id
-            WHERE f.razon = :company{$scope}
+            WHERE f.razon = :company AND f.nombre = :wallet
               AND UPPER(TRIM(cc.rfc)) = :receiver_rfc
               AND " . self::PENDING_PPD . "
               AND {$balanceCondition}
             ORDER BY f.fecha_timbrado DESC, f.id DESC");
         $params = [
             'company' => $companyId,
+            'wallet' => (string) $clientId,
             'receiver_rfc' => $receiverRfc,
         ];
         if ($movementAmount !== null) $params['movement_amount'] = $movementAmount;
@@ -570,6 +572,9 @@ final class PaymentComplementRepository
                 if (!$paymentRow) {
                     throw new RuntimeException('El movimiento de pago ya no está asignado o no está disponible.');
                 }
+                if ($this->portal?->totalInvoice && (int) $paymentRow['client_id'] !== $clientId) {
+                    throw new RuntimeException('El movimiento de pago no pertenece a la cartera seleccionada.');
+                }
                 $paymentCompanyId = (int) $paymentRow['company_id'];
                 if ($paymentCompanyId !== $companyId || ($movementCompanyId !== null && $paymentCompanyId !== $movementCompanyId)) {
                     throw new RuntimeException('El movimiento de pago no pertenece a la empresa emisora seleccionada.');
@@ -601,9 +606,8 @@ final class PaymentComplementRepository
                 razon, id_clave_corta, metodo_pago, xml_firmado, retencion_transporte, xml_total, xml_subtotal,
                 (SELECT cc.rfc FROM claves_cortas cc WHERE cc.id = f.id_clave_corta) AS receiver_rfc
                 FROM facturas f WHERE UPPER(uuid) = :uuid AND ' . self::PENDING_PPD
-                . ($this->portal?->scope('f.nombre') ?? ' AND f.nombre = :wallet') . '
+                . ' AND f.nombre = :wallet
                 ORDER BY id DESC LIMIT 1 FOR UPDATE');
-            $invoiceScope = $this->portal === null ? ['wallet' => $clientId] : [];
             $paidQuery = $this->pdo->prepare('SELECT COALESCE(SUM(rel.monto), 0) AS paid,
                 GREATEST(COALESCE(MAX(rel.num_pago), 0), 0) + 1 AS next_installment
                 FROM ' . self::ACTIVE_RELATIONS . ' WHERE rel.id_factura = :invoice FOR UPDATE');
@@ -624,7 +628,7 @@ final class PaymentComplementRepository
                 if ($amount <= 0) {
                     throw new RuntimeException('El monto debe ser mayor a cero.');
                 }
-                $invoiceQuery->execute(['uuid' => $uuid] + $invoiceScope);
+                $invoiceQuery->execute(['uuid' => $uuid, 'wallet' => (string) $clientId]);
                 $invoice = $invoiceQuery->fetch();
                 if (!$invoice) {
                     throw new RuntimeException('No se encontró una factura PPD activa con UUID ' . $uuid . '.');
@@ -894,7 +898,7 @@ final class PaymentComplementRepository
     {
         $this->pdo->beginTransaction();
         try {
-            $query = $this->pdo->prepare('SELECT id, uuid, id_pago FROM facturas_complementos WHERE id = :id'
+            $query = $this->pdo->prepare('SELECT id, uuid, id_pago, nombre FROM facturas_complementos WHERE id = :id'
                 . ($this->portal?->scope('nombre') ?? '') . ' FOR UPDATE');
             $query->execute(['id' => $id]);
             $row = $query->fetch();
@@ -906,16 +910,22 @@ final class PaymentComplementRepository
             }
             $paymentId = (int) ($row['id_pago'] ?? 0);
             if ($this->portal !== null) {
+                $walletId = (int) $row['nombre'];
+                $this->portal->assertWallet($walletId);
                 $invoices = $this->pdo->prepare('SELECT f.nombre FROM facturar_rel_complementos rel
                     JOIN facturas f ON f.id = rel.id_factura WHERE rel.id_complemento = :id FOR UPDATE');
                 $invoices->execute(['id' => $id]);
-                foreach ($invoices->fetchAll(PDO::FETCH_COLUMN) as $walletId) {
-                    $this->portal->assertWallet($walletId);
+                foreach ($invoices->fetchAll(PDO::FETCH_COLUMN) as $invoiceWallet) {
+                    if ((int) $invoiceWallet !== $walletId) {
+                        throw new RuntimeException('El complemento contiene facturas de otra cartera.');
+                    }
                 }
                 if ($paymentId > 0) {
                     $payment = $this->pdo->prepare('SELECT nombre FROM pagos WHERE id = :id FOR UPDATE');
                     $payment->execute(['id' => $paymentId]);
-                    $this->portal->assertWallet($payment->fetchColumn());
+                    if ((int) $payment->fetchColumn() !== $walletId) {
+                        throw new RuntimeException('El pago del complemento no pertenece a la misma cartera.');
+                    }
                 }
             }
             $this->pdo->prepare('DELETE FROM facturar_rel_complementos WHERE id_complemento = :id')->execute(['id' => $id]);

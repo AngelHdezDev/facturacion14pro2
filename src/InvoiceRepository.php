@@ -714,13 +714,16 @@ final class InvoiceRepository
                 $scope = $this->portal === null ? '' : " AND status = 'asignado'
                     AND tipo_movimiento <> 'Abono por comisión' AND banco NOT IN ('STP', '99')"
                     . $this->portal->scope('nombre');
-                $payment = $this->pdo->prepare('SELECT id, monto, tipo_movimiento, id_factura, id_factura_res,
+                $payment = $this->pdo->prepare('SELECT id, nombre AS client_id, monto, tipo_movimiento, id_factura, id_factura_res,
                     CAST(COALESCE((SELECT ca.razon FROM captura ca WHERE ca.id = pagos.id_captura), pagos.empresa) AS UNSIGNED) AS company_id
                     FROM pagos WHERE id = :id' . $scope . ' FOR UPDATE');
                 $payment->execute(['id' => $paymentToValidate]);
                 $row = $payment->fetch();
                 if (!$row) {
                     throw new RuntimeException('El pago asociado no existe.');
+                }
+                if ($this->portal?->totalInvoice && (int) $row['client_id'] !== $clientId) {
+                    throw new RuntimeException('El pago asociado no pertenece a la cartera seleccionada.');
                 }
                 $paymentCompanyId = (int) $row['company_id'];
                 if ($paymentCompanyId !== $companyId || ($movementCompanyId !== null && $paymentCompanyId !== $movementCompanyId)) {

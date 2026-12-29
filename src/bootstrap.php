@@ -303,16 +303,28 @@ function client_portal_access(): ?ClientPortalAccess
     return $access ??= ClientPortalAccess::load(db(), current_operator_id(), (int) ($_SESSION['portal_company_id'] ?? 0));
 }
 
+function fiscal_portal_access(): ?ClientPortalAccess
+{
+    $fiscalRoute = isset($_GET['invoice']) || isset($_GET['complement']) || isset($_GET['document'])
+        || isset($_GET['invoice_email']) || isset($_GET['complement_email'])
+        || isset($_GET['invoice_status']) || isset($_GET['associated_complement_status']);
+    if (!$fiscalRoute || !ClientPortalAccess::isTotalInvoiceRole((string) (current_user()['type'] ?? ''))) {
+        return client_portal_access();
+    }
+    static $access;
+    return $access ??= ClientPortalAccess::load(db(), current_operator_id(), (int) ($_SESSION['portal_company_id'] ?? 0), true);
+}
+
 function invoice_repository(): InvoiceRepository
 {
     static $repository;
-    return $repository ??= new InvoiceRepository(db(), client_portal_access());
+    return $repository ??= new InvoiceRepository(db(), fiscal_portal_access());
 }
 
 function payment_complement_repository(): PaymentComplementRepository
 {
     static $repository;
-    return $repository ??= new PaymentComplementRepository(db(), client_portal_access());
+    return $repository ??= new PaymentComplementRepository(db(), fiscal_portal_access());
 }
 
 function payment_movement_options(array $movements): array
@@ -356,7 +368,7 @@ function pdf_document_service(): PdfDocumentService
 function invoice_email_service(): InvoiceEmailService
 {
     static $service;
-    return $service ??= new InvoiceEmailService(db(), pdf_document_service(), client_portal_access());
+    return $service ??= new InvoiceEmailService(db(), pdf_document_service(), fiscal_portal_access());
 }
 
 function complement_email_service(): ComplementEmailService
@@ -366,7 +378,7 @@ function complement_email_service(): ComplementEmailService
         db(),
         pdf_document_service(),
         complement_storage_root(),
-        client_portal_access()
+        fiscal_portal_access()
     );
 }
 

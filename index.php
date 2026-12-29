@@ -47,7 +47,10 @@ if (isset($_GET['webauthn'])) {
     handle_webauthn_endpoint((string) $_GET['webauthn']);
 }
 
-$clientPortal = client_portal_access();
+$clientPortal = fiscal_portal_access();
+$totalInvoice = $clientPortal?->totalInvoice ?? false;
+$role = (string) (current_user()['type'] ?? '');
+$hasPortalRole = App\ClientPortalAccess::canAccessClientFeatures($role);
 if ($providerUploadApi) {
     header('Content-Type: application/json; charset=UTF-8');
     header('Cache-Control: no-store');
@@ -57,7 +60,7 @@ if ($providerUploadApi) {
         echo json_encode(['ok' => false, 'message' => 'Utiliza POST para subir el documento.'], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    if ($clientPortal === null || $clientPortal->walletId <= 0 || $clientPortal->companies() === []) {
+    if (!$hasPortalRole || $clientPortal === null || $clientPortal->walletId <= 0 || $clientPortal->companies() === []) {
         http_response_code(403);
         echo json_encode(['ok' => false, 'message' => 'Tu cuenta no tiene acceso a la carga de documentos de proveedor.'], JSON_UNESCAPED_UNICODE);
         exit;
@@ -94,13 +97,13 @@ if ($providerUploadApi) {
 }
 if ($clientPortal === null) {
     http_response_code(403);
-    exit('El portal está disponible para cuentas de cliente y administrador.');
+    exit('Tu cuenta no tiene un tipo de usuario asignado.');
 }
 if ($_GET === [] && $_SERVER['REQUEST_METHOD'] === 'GET') {
     redirect(PORTAL_HOME);
 }
-$isAdministrator = App\ClientPortalAccess::isAdministratorRole((string) (current_user()['type'] ?? ''));
-$hasWallet = $clientPortal->walletId > 0;
+$isAdministrator = App\ClientPortalAccess::isAdministratorRole($role);
+$hasWallet = $hasPortalRole && $clientPortal->walletId > 0;
 $securityView = (string) ($_GET['security'] ?? '');
 $securityModule = in_array($securityView, ['passkeys', 'password'], true);
 $useChatIframe = $hasWallet && $chatIframe !== null
@@ -108,7 +111,7 @@ $useChatIframe = $hasWallet && $chatIframe !== null
 $administratorHome = $isAdministrator && $_SERVER['REQUEST_METHOD'] === 'GET'
     && $_GET === ['invoice' => 'list'];
 if (!App\ClientPortalAccess::allowsRoute($_GET, $_SERVER['REQUEST_METHOD'])
-    || (!$hasWallet && !$securityModule && !$administratorHome)) {
+    || (!$hasWallet && !$totalInvoice && !$securityModule && !$administratorHome)) {
     http_response_code(403);
     header('Cache-Control: no-store');
     $message = $clientPortal->walletId <= 0
@@ -414,7 +417,7 @@ $documentPerPage = in_array($documentPerPage, $documentPageSizes, true) ? $docum
 $documentRequestedPage = max(1, filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1);
 $complementView = (string) ($_GET['complement'] ?? '');
 $complementModule = in_array($complementView, ['list', 'create', 'detail'], true);
-$canIssueFiscalDocuments = $hasWallet && ($movementPaymentId !== null || $clientPortal->companies() !== []);
+$canIssueFiscalDocuments = ($hasWallet || $totalInvoice) && ($movementPaymentId !== null || $clientPortal->companies() !== []);
 if ($invoiceView === 'provider-upload' && !$canIssueFiscalDocuments) {
     http_response_code(403);
     exit('Tu cuenta no tiene acceso a la carga de documentos de proveedor.');
@@ -591,8 +594,16 @@ if ($complementModule && isset($_GET['data'])) {
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     try {
         $dataType = (string) $_GET['data'];
+        $catalogClientId = $totalInvoice ? (int) ($_GET['client'] ?? 0) : $clientPortal->walletId;
+        if ($totalInvoice) {
+            $clientPortal->assertWallet($catalogClientId);
+        }
         $receiverPaymentId = $dataType === 'receivers' ? (int) ($_GET['payment_id'] ?? 0) : 0;
         $receiverPayment = $receiverPaymentId > 0 ? payment_complement_repository()->paymentPrefill($receiverPaymentId) : null;
+        if ($totalInvoice && $receiverPayment !== null
+            && ($receiverPayment['client_id'] !== $catalogClientId || $receiverPayment['company_id'] !== (int) ($_GET['company_id'] ?? 0))) {
+            throw new RuntimeException('El movimiento no pertenece a la cartera y emisora seleccionadas.');
+        }
         $data = match ($dataType) {
             'receivers' => payment_complement_repository()->receivers(
                 (int) ($_GET['client'] ?? 0),
@@ -602,10 +613,11 @@ if ($complementModule && isset($_GET['data'])) {
             'invoice' => payment_complement_repository()->invoiceByUuid(
                 (string) ($_GET['uuid'] ?? ''),
                 (string) ($_GET['lookup_mode'] ?? '') === 'manual' ? (int) ($_GET['company_id'] ?? 0) : 0,
-                (int) ($_GET['receiver_id'] ?? 0)
+                (int) ($_GET['receiver_id'] ?? 0),
+                $totalInvoice ? $catalogClientId : null
             ),
             'pending_invoices' => payment_complement_repository()->pendingInvoicesForReceiver(
-                $clientPortal->walletId,
+                $catalogClientId,
                 (int) ($_GET['company_id'] ?? 0),
                 (int) ($_GET['receiver_id'] ?? 0),
                 (int) ($_GET['payment_id'] ?? 0)
@@ -638,11 +650,20 @@ try {
             if ($postAction !== 'provider_upload' || !$canIssueFiscalDocuments) {
                 throw new RuntimeException('Acción de proveedor no permitida.');
             }
+            $providerWalletId = $clientPortal->walletId;
+            if ($totalInvoice) {
+                $providerWalletId = (int) ($_POST['provider_client_id'] ?? 0);
+            }
             if ($invoiceView === 'edit') {
                 $draft = invoice_repository()->pendingDraft((int) $id);
                 $clientPortal->assertCompanyInContext((int) $draft['company_id']);
+                $providerWalletId = (int) $draft['client_id'];
             }
-            $published = publish_provider_document($_FILES['provider_document'] ?? [], $clientPortal->walletId, current_operator_id());
+            if ($totalInvoice && $invoiceView === 'create' && isset($_GET['payment_id'])) {
+                $providerWalletId = invoice_repository()->paymentPrefill((int) $_GET['payment_id'])['client_id'];
+            }
+            $clientPortal->assertWallet($providerWalletId);
+            $published = publish_provider_document($_FILES['provider_document'] ?? [], $providerWalletId, current_operator_id());
             $registered = $published['receiver_id'] !== null;
             $rejected = $published['validado'] === 0;
             $message = match (true) {
@@ -655,8 +676,8 @@ try {
             $successTitle = $published['receiver_updated'] ? 'Datos del proveedor actualizados' : 'Proveedor registrado correctamente';
             if ($providerInvoiceJson) {
                 $receiverId = $published['receiver_id'];
-                $issuerId = $invoiceView === 'create' && $receiverId !== null && (int) ($_POST['provider_company_id'] ?? 0) === 0
-                    ? invoice_repository()->compatibleIssuerForReceiver($clientPortal->walletId, $receiverId) : 0;
+                $issuerId = !$totalInvoice && $invoiceView === 'create' && $receiverId !== null && (int) ($_POST['provider_company_id'] ?? 0) === 0
+                    ? invoice_repository()->compatibleIssuerForReceiver($providerWalletId, $receiverId) : 0;
                 header('Content-Type: application/json; charset=UTF-8');
                 header('Cache-Control: no-store');
                 echo json_encode([
@@ -667,6 +688,7 @@ try {
             }
             flash($noticeType, $message, 'provider-upload');
             $_SESSION['flash']['provider_company_id'] = (int) ($_POST['provider_company_id'] ?? 0);
+            $_SESSION['flash']['provider_client_id'] = $providerWalletId;
             $_SESSION['flash']['provider_receiver_id'] = $published['receiver_id'];
             $_SESSION['flash']['provider_success_title'] = $successTitle;
             $_SESSION['flash']['provider_validado'] = $published['validado'];
@@ -984,10 +1006,10 @@ $pageTitle = match (true) {
     default => $movement['label'] ?? $movements['asignados']['label'],
 };
 $prefacturaCount = null;
-$showNewComplement = $hasWallet && $complementView === 'list';
-if ($hasWallet && $invoiceView === 'create') {
+$showNewComplement = ($hasWallet || $totalInvoice) && $complementView === 'list';
+if (($hasWallet || $totalInvoice) && $invoiceView === 'create') {
     $navigationPortal = $movementCompanyId === null ? $clientPortal : App\ClientPortalAccess::load(
-        db(), current_operator_id(), (int) ($_SESSION['portal_company_id'] ?? 0)
+        db(), current_operator_id(), (int) ($_SESSION['portal_company_id'] ?? 0), $totalInvoice
     );
     $invoiceListRepository = $movementCompanyId === null ? invoice_repository() : new App\InvoiceRepository(db(), $navigationPortal);
     $prefacturaCount = $invoiceListRepository->countPendingStamp('', '', '');
@@ -1017,7 +1039,7 @@ $passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentia
     <base href="<?= e(app_url('/')) ?>">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-facturacion14.png">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon-facturacion14.png">
-    <title><?= e($pageTitle) ?> · Sistema 14</title>
+    <title><?= e($pageTitle) ?> · <?= $totalInvoice ? 'Total Invoice' : 'Sistema 14' ?></title>
     <!-- theme.css contiene todos los tokens visuales; app.css define componentes. -->
     <link rel="stylesheet" href="assets/theme.css">
     <link rel="stylesheet" href="assets/app.css?v=<?= e(filemtime(APP_ROOT . '/assets/app.css')) ?>">
@@ -1032,7 +1054,7 @@ $passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentia
 <main id="main-content">
     <header class="topbar portal-module-header">
         <div class="topbar-copy">
-            <p class="eyebrow"><?php if ($companyModule): ?>Configuración / Empresa actual<?php elseif ($securityModule): ?>Seguridad de la cuenta<?php elseif ($movement): ?>Operación<?php else: ?><?= $invoiceView === 'list' ? 'Facturas / CFDI emitidos' : 'Facturación CFDI' ?><?php endif; ?></p>
+            <p class="eyebrow"><?php if ($totalInvoice): ?>Total Invoice<?php elseif ($companyModule): ?>Configuración / Empresa actual<?php elseif ($securityModule): ?>Seguridad de la cuenta<?php elseif ($movement): ?>Operación<?php else: ?><?= $invoiceView === 'list' ? 'Facturas / CFDI emitidos' : 'Facturación CFDI' ?><?php endif; ?></p>
             <div class="portal-module-title">
                 <h1><?= e($pageTitle) ?></h1>
                 <?php if ($backUrl !== null): ?>
@@ -1043,12 +1065,12 @@ $passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentia
         </div>
         <?php if (!$companyModule && $invoiceView !== 'provider-upload'): ?>
             <nav class="topbar-actions portal-module-actions" aria-label="Módulos y acciones">
-                <?php $showInvoiceFromMovement = $invoiceView === 'list' && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
+                <?php $showInvoiceFromMovement = $invoiceView === 'list' && $hasWallet && $canIssueFiscalDocuments && $movementReturnUrl === null; ?>
                 <?php if ($invoiceView !== 'list'): ?><a class="button" href="<?= e(app_url(PORTAL_HOME)) ?>">Facturas</a><?php endif; ?>
                 <?php if ($securityView === 'password'): ?><a class="button" href="?security=passkeys">Llaves de acceso</a><?php endif; ?>
                 <?php if ($prefacturaCount !== null): ?><a class="button" href="?invoice=list&amp;pending=1">Ver prefacturas (<?= number_format($prefacturaCount) ?>)</a><?php endif; ?>
                 <?php if ($showInvoiceFromMovement): ?><a class="button" href="?movement=asignados">Documento desde movimiento</a><?php endif; ?>
-                <?php if ($hasWallet && $complementView !== 'list'): ?>
+                <?php if (($hasWallet || $totalInvoice) && $complementView !== 'list'): ?>
                     <a class="button" href="?complement=list">Complementos de pago</a>
                 <?php endif; ?>
                 <?php if ($movementReturnUrl === null && !$showInvoiceFromMovement && $hasWallet && $movementKey !== 'asignados'): ?>
@@ -1125,7 +1147,7 @@ $passkeys = $securityView === 'passkeys' ? passkey_repository()->publicCredentia
     <?php elseif ($complementModule): ?>
         <?php require APP_ROOT . '/views/complementos.php'; ?>
     <?php elseif ($invoiceModule): ?>
-        <?php if (!$hasWallet): ?>
+        <?php if (!$hasWallet && !$totalInvoice): ?>
             <section class="report-intro"><p>Tu cuenta tiene acceso al portal. Para consultar registros necesita una cartera y empresas relacionadas.</p></section>
         <?php else: ?>
             <?php if ($isAdministrator && !$canIssueFiscalDocuments): ?>

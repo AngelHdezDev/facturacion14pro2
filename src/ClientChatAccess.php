@@ -20,7 +20,7 @@ final class ClientChatAccess
         $query->execute([$user]);
         $account = $query->fetch(PDO::FETCH_ASSOC);
         $wallet = (int) ($account['id'] ?? 0);
-        if ($wallet <= 0 || !ClientPortalAccess::canAccessRole((string) ($account['tipo'] ?? ''))) {
+        if ($wallet <= 0 || !ClientPortalAccess::canAccessClientFeatures((string) ($account['tipo'] ?? ''))) {
             throw new ChatException('Tu cuenta no tiene acceso al asistente de cartera.', 403);
         }
         $portal = new ClientPortalAccess($pdo, $user, $wallet, $company);

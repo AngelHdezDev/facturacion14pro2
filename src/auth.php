@@ -353,7 +353,7 @@ function auth_validate_session(): void
 function auth_establish_session(array $user, string $method): string
 {
     if (!App\ClientPortalAccess::canAccessRole((string) ($user['tipo'] ?? ''))) {
-        throw new RuntimeException('El portal está disponible para cuentas de cliente y administrador.');
+        throw new RuntimeException('Tu cuenta no tiene un tipo de usuario asignado.');
     }
 
     session_regenerate_id(true);
@@ -400,7 +400,7 @@ function auth_establish_session(array $user, string $method): string
 function auth_complete(array $user, string $method = 'password'): never
 {
     if (!App\ClientPortalAccess::canAccessRole((string) ($user['tipo'] ?? ''))) {
-        auth_render_login('password', 'El portal está disponible para cuentas de cliente y administrador.');
+        auth_render_login('password', 'Tu cuenta no tiene un tipo de usuario asignado.');
     }
     redirect(auth_establish_session($user, $method));
 }
@@ -537,7 +537,7 @@ function handle_authentication(bool $expectJson = false): void
         }
 
         if (!App\ClientPortalAccess::canAccessRole((string) ($user['tipo'] ?? ''))) {
-            auth_render_login('password', 'El portal está disponible para cuentas de cliente y administrador.');
+            auth_render_login('password', 'Tu cuenta no tiene un tipo de usuario asignado.');
         }
 
         if (auth_service()->requiresTwoFactor($user)) {

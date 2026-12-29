@@ -476,6 +476,7 @@
         const closeProviderDialog = providerDialog.querySelector('[data-provider-dialog-close]');
         closeProviderDialog?.addEventListener('click', () => providerDialog.close());
         const uploadForm = providerDialog.querySelector('form');
+        const uploadClient = uploadForm?.elements.namedItem('provider_client_id');
         const uploadStatus = uploadForm?.querySelector('[data-provider-saving]');
         const uploadSubmit = uploadForm?.querySelector('button[type="submit"]');
         providerDialog.addEventListener('cancel', (event) => {
@@ -484,6 +485,14 @@
         uploadForm?.addEventListener('submit', async (event) => {
             event.preventDefault();
             if (uploadSubmit.disabled) return;
+            if (uploadClient) {
+                uploadClient.value = invoiceClient.value;
+                if (!uploadClient.value) {
+                    uploadStatus.textContent = 'Selecciona una cartera antes de subir la constancia.';
+                    uploadStatus.hidden = false;
+                    return;
+                }
+            }
             uploadForm.elements.namedItem('provider_company_id').value = invoiceCompany.value;
             uploadStatus.textContent = 'Subiendo y analizando la constancia…';
             uploadStatus.setAttribute('data-provider-processing', '');
@@ -940,6 +949,7 @@
     const invoiceCatalogRequests = new WeakMap();
     const loadInvoiceCatalog = async (type, id, select) => {
         const isComplementReceiver = type === 'receivers' && select?.id === 'complementReceiver';
+        const allowAllComplementReceivers = isComplementReceiver && select.form.hasAttribute('data-total-invoice');
         const isInvoiceReceiver = select === invoiceReceiver;
         const depositPaymentId = isComplementReceiver
             ? document.querySelector('#complementForm[data-prefill-payment-maximum] [name="payment_id"]')?.value : '';
@@ -994,7 +1004,7 @@
                 liveReceiverGroup.label = 'Con facturas PPD disponibles para el RFC';
                 unavailableReceiverGroup = document.createElement('optgroup');
                 unavailableReceiverGroup.label = 'Sin documentos vivos para el RFC';
-                unavailableReceiverGroup.disabled = true;
+                unavailableReceiverGroup.disabled = !allowAllComplementReceivers;
             }
             result.data.forEach((item) => {
                 const option = document.createElement('option');
@@ -1005,11 +1015,11 @@
                     option.textContent = `${item.rfc} · ${item.razon_social} · ${item.clave_corta}`;
                     option.dataset.regime = item.regimen_fiscal || '';
                     if (isComplementReceiver) {
-                        option.disabled = !hasLiveDocuments && !hasMatches;
+                        option.disabled = !allowAllComplementReceivers && !hasLiveDocuments && !hasMatches;
                         option.textContent += hasLiveDocuments ? ` · ${Number(item.documentos_vivos)} PPD con saldo`
                             : (hasMatches ? ' · Coincidencias sin saldo · Solo consulta' : ' · Sin documentos para este RFC');
                         option.dataset.documentsLive = String(Math.max(0, Number(item.documentos_vivos) || 0));
-                        (option.disabled ? unavailableReceiverGroup : liveReceiverGroup).appendChild(option);
+                        (hasLiveDocuments || hasMatches ? liveReceiverGroup : unavailableReceiverGroup).appendChild(option);
                         return;
                     }
                 } else {
@@ -1026,7 +1036,8 @@
                 if (liveReceiverGroup.children.length > 0) select.appendChild(liveReceiverGroup);
                 if (unavailableReceiverGroup.children.length > 0) select.appendChild(unavailableReceiverGroup);
             }
-            select.disabled = isComplementReceiver ? liveReceiverGroup.children.length === 0 : result.data.length === 0;
+            select.disabled = isComplementReceiver && !allowAllComplementReceivers
+                ? liveReceiverGroup.children.length === 0 : result.data.length === 0;
             const emptyMessage = type === 'concepts'
                 ? 'Esta empresa emisora no tiene conceptos registrados. Registra un concepto en su catálogo o selecciona otra empresa.'
                 : isComplementReceiver
@@ -1158,7 +1169,7 @@
         invoiceVoucherType.value = invoiceFormState.voucher_type || 'I';
         invoiceRetention.value = invoiceFormState.retention === 'Si' ? 'Si' : 'No';
     }
-    if (invoiceForm && invoiceClient?.value) {
+    if (invoiceForm) {
         const loadingReceivers = loadInvoiceCatalog('receivers', invoiceClient.value, invoiceReceiver);
         const loadingConcepts = loadInvoiceCatalog('concepts', invoiceCompany.value, invoiceConcept);
         if (invoiceFormState) {
@@ -1726,6 +1737,7 @@
             const lookupUrl = fiscalFormUrl('complement', 'invoice');
             lookupUrl.searchParams.set('uuid', uuid);
             lookupUrl.searchParams.set('receiver_id', complementReceiver.value);
+            lookupUrl.searchParams.set('client', complementClient.value);
             if (lookupMode === 'manual') {
                 lookupUrl.searchParams.set('lookup_mode', 'manual');
                 lookupUrl.searchParams.set('company_id', complementCompany.value);
@@ -1737,6 +1749,9 @@
                 throw new Error(result.message || 'No se encontró una factura PPD activa con ese UUID.');
             }
             const invoice = result.data;
+            if (String(invoice.client_id) !== complementClient.value) {
+                throw new Error('La factura no pertenece a la cartera seleccionada.');
+            }
             if (Number(invoice.metodo_pago) !== 2) throw new Error('La factura encontrada no usa el método PPD.');
             if (String(invoice.company_id) !== complementCompany.value) {
                 throw new Error('La factura no corresponde a la empresa emisora seleccionada.');
@@ -1930,6 +1945,7 @@
         pendingInvoicesBody.replaceChildren();
         try {
             const url = fiscalFormUrl('complement', 'pending_invoices');
+            url.searchParams.set('client', complementClient.value);
             if (paymentId) url.searchParams.set('payment_id', paymentId);
             url.searchParams.set('company_id', companyId);
             url.searchParams.set('receiver_id', receiverId);
@@ -1965,14 +1981,16 @@
     const loadComplementPayments = () => loadPaymentMovements({module: 'complement', select: complementManualPayment,
         status: complementPaymentCatalogStatus, companyId: complementCompany.value, clientId: complementClient.value});
 
-    complementCompany?.addEventListener('change', () => {
+    const refreshComplementCatalogs = () => {
         clearComplementLines();
+        hidePendingInvoices();
         void loadComplementPayments();
-        if (complementReceiver && complementClient?.value) {
+        if (complementReceiver && complementClient) {
             void loadInvoiceCatalog('receivers', complementClient.value, complementReceiver);
         }
-        hidePendingInvoices();
-    });
+    };
+    complementCompany?.addEventListener('change', refreshComplementCatalogs);
+    complementClient?.addEventListener('change', refreshComplementCatalogs);
     complementReceiver?.addEventListener('change', () => {
         clearComplementLines();
         if (pendingInvoicesPanel && complementCompany.value && complementReceiver.value) {

@@ -14,13 +14,21 @@
             $invoiceProviderReceiverId = $invoiceReturningFromProvider ? (int) ($flash['provider_receiver_id'] ?? 0) : 0;
             $invoiceInitialCompanyId = (int) ($invoiceDraft['company_id'] ?? $invoicePaymentPrefill['company_id']
                 ?? ($invoiceReturningFromProvider ? ($flash['provider_company_id'] ?? 0) : 0));
-            $invoiceInitialClientId = (int) ($invoicePaymentPrefill['client_id'] ?? $clientPortal->walletId);
-            $invoiceOnlyWallet = count($invoiceData['clients']) === 1 ? $invoiceData['clients'][0] : null;
+            $invoiceInitialClientId = (int) ($invoiceDraft['client_id'] ?? $invoicePaymentPrefill['client_id']
+                ?? ($totalInvoice ? ($flash['provider_client_id'] ?? 0) : $clientPortal->walletId));
+            $invoiceWalletLocked = $isEditingInvoice || $invoicePaymentPrefill !== null;
+            $invoiceOnlyWallet = !$totalInvoice && count($invoiceData['clients']) === 1 ? $invoiceData['clients'][0] : null;
+            if ($totalInvoice && $invoicePaymentPrefill !== null) {
+                $invoiceData['companies'] = array_filter($invoiceData['companies'],
+                    static fn (array $company): bool => (int) $company['id'] === $invoiceInitialCompanyId);
+            }
             if (!in_array($invoiceInitialCompanyId, array_map('intval', array_column($invoiceData['companies'], 'id')), true)) {
                 $invoiceInitialCompanyId = 0;
             }
             if ($invoiceInitialCompanyId === 0 && !$invoicePaymentPrefill) {
-                $invoiceInitialCompanyId = invoice_repository()->compatibleIssuerForReceiver($invoiceInitialClientId, $invoiceProviderReceiverId);
+                if (!$totalInvoice) {
+                    $invoiceInitialCompanyId = invoice_repository()->compatibleIssuerForReceiver($invoiceInitialClientId, $invoiceProviderReceiverId);
+                }
                 if ($invoiceInitialCompanyId === 0 && count($invoiceData['companies']) === 1) {
                     $invoiceInitialCompanyId = (int) $invoiceData['companies'][0]['id'];
                 }
@@ -58,7 +66,8 @@
                         <?php if ($invoiceOnlyWallet): ?>
                             <input type="hidden" name="client_id" id="invoiceClient" value="<?= e($invoiceOnlyWallet['id']) ?>">
                         <?php else: ?>
-                            <label class="field"><span>Cartera</span><select name="client_id" id="invoiceClient" required><option value="">Seleccionar…</option><?php foreach ($invoiceData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
+                            <?php if ($invoiceWalletLocked): ?><input type="hidden" name="client_id" value="<?= e($invoiceInitialClientId) ?>"><?php endif; ?>
+                            <label class="field"><span>Cartera *</span><select name="client_id" id="invoiceClient" required<?= $invoiceWalletLocked ? ' disabled' : '' ?>><option value="">Seleccionar…</option><?php foreach ($invoiceData['clients'] as $item): ?><option value="<?= e($item['id']) ?>" <?= (int) $item['id'] === $invoiceInitialClientId ? 'selected' : '' ?>><?= e($item['nombre']) ?></option><?php endforeach; ?></select></label>
                         <?php endif; ?>
                         <label class="field"><span>Razón social / clave corta</span><select name="receiver_id" id="invoiceReceiver" aria-describedby="invoiceReceiverHint invoiceReceiverCatalogStatus invoiceReceiverRegime" disabled><option value="">Selecciona primero una empresa emisora…</option></select><small id="invoiceReceiverHint">Obligatoria para timbrar.</small><small id="invoiceReceiverCatalogStatus" role="status"></small><small id="invoiceReceiverRegime" aria-live="polite"></small></label>
                         <label class="field" data-invoice-advanced hidden><span>Método de pago *</span><select name="method_id" id="invoiceMethod" required><?php foreach ($invoiceData['methods'] as $item): ?><option value="<?= e($item['id']) ?>" data-code="<?= e(strtoupper(trim((string) $item['clave']))) ?>" <?= strtoupper(trim((string) $item['clave'])) === 'PUE' ? 'selected' : '' ?>><?= e($item['clave']) ?> · <?= e($item['metodo_pago']) ?></option><?php endforeach; ?></select></label>
