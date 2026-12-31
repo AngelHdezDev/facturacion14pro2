@@ -142,7 +142,7 @@
                             <label class="field invoice-concept-select"><span>Concepto *</span><select id="invoiceConcept" disabled required><option value="">Selecciona primero una empresa…</option></select><small id="invoiceConceptHint">La cantidad y el total son libres; el precio unitario se calcula automáticamente.</small></label>
                             <label class="field invoice-concept-description"><span>Descripción *</span><textarea id="invoiceConceptDescription" rows="3" maxlength="1000" required></textarea></label>
                             <label class="field"><span>Cantidad *</span><input type="number" id="invoiceConceptQuantity" min="0.000001" step="0.000001" value="1" required></label>
-                            <label class="field"><span>Total con IVA *</span><input type="number" id="invoiceConceptPrice" min="0" step="0.01" value="0" aria-describedby="invoiceConceptAmountStatus" required><small id="invoiceConceptAmountStatus" role="status"></small></label>
+                            <label class="field"><span>Total con IVA *</span><input type="text" inputmode="decimal" id="invoiceConceptPrice" value="0" aria-describedby="invoiceConceptAmountStatus" required><small id="invoiceConceptAmountStatus" role="status"></small></label>
                             <label class="field"><span>IVA *</span><select id="invoiceConceptTax"><option value="16">16%</option><option value="0">0%</option></select></label>
                             <div class="invoice-concept-preview" aria-live="polite"><span>Precio unitario con IVA</span><strong id="invoiceConceptPreviewTotal">$0.00</strong></div>
                         </div>

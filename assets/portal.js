@@ -1212,21 +1212,70 @@
             : '';
     };
 
+    const formatMoneyDecimal = (value) => {
+        const decimalPoint = value.indexOf('.');
+        const integer = decimalPoint === -1 ? value : value.slice(0, decimalPoint);
+        const fraction = decimalPoint === -1 ? '' : value.slice(decimalPoint);
+        return integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + fraction;
+    };
+
+    const readMoneyAmount = (value) => {
+        const decimal = value.trim();
+        if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?|\.\d{1,2})$/.test(decimal)) return NaN;
+        const amount = Number(decimal.replaceAll(',', ''));
+        return Number.isFinite(amount) ? amount : NaN;
+    };
+
+    const formatMoneyInput = (event) => {
+        const input = event.currentTarget;
+        const {value, selectionStart, selectionEnd} = input;
+        const replacesAmount = event.data === value && value.length > 1;
+        let decimal = value;
+        if (replacesAmount) {
+            decimal = value.trim();
+            if (/^\d+,\d{1,2}$/.test(decimal)) decimal = decimal.replace(',', '.');
+            if (decimal.includes(',') && !/^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(decimal)) return;
+        } else if (event.data === ',' && selectionStart === value.length && !value.includes('.')) {
+            decimal = value.slice(0, -1) + '.';
+        }
+        const plain = decimal.replaceAll(',', '');
+        if (!/^\d*(?:\.\d*)?$/.test(plain)) return;
+        const formatted = formatMoneyDecimal(plain);
+        if (formatted === value) return;
+
+        // Mantiene la posición según los caracteres del importe, sin contar separadores.
+        const caret = (position) => {
+            let remaining = decimal.slice(0, position).replaceAll(',', '').length;
+            let offset = 0;
+            while (remaining > 0 && offset < formatted.length) {
+                if (formatted[offset++] !== ',') remaining--;
+            }
+            if (event.inputType === 'deleteContentForward' && formatted[offset] === ',') offset++;
+            return offset;
+        };
+        input.value = formatted;
+        input.setSelectionRange(caret(selectionStart), caret(selectionEnd));
+    };
+
     const updateInvoiceConceptPreview = () => {
         if (!invoiceConceptPreviewTotal) return;
         const quantity = Number(invoiceConceptQuantity?.value) || 0;
-        const total = Number(invoiceConceptPrice?.value) || 0;
-        invoiceConceptPreviewTotal.textContent = invoiceMoney.format(quantity > 0 ? total / quantity : 0);
-        const message = quantity > 0 && invoiceConcept?.value
-            ? invoiceAmountLimitMessage([{quantity, price: (total / quantity).toFixed(6), tax: Number(invoiceConceptTax.value)}], editingInvoiceLine)
-            : '';
+        const total = readMoneyAmount(invoiceConceptPrice.value);
+        const validAmount = Number.isFinite(total);
+        invoiceConceptPreviewTotal.textContent = invoiceMoney.format(quantity > 0 && validAmount ? total / quantity : 0);
+        let message = '';
+        if (invoiceConceptPrice.value && !validAmount) {
+            message = 'Captura un importe válido con hasta dos decimales.';
+        } else if (validAmount && quantity > 0 && invoiceConcept?.value) {
+            message = invoiceAmountLimitMessage([{quantity, price: (total / quantity).toFixed(6), tax: Number(invoiceConceptTax.value)}], editingInvoiceLine);
+        }
         invoiceConceptPrice.setCustomValidity(message);
         const status = document.getElementById('invoiceConceptAmountStatus');
         if (status) status.textContent = message;
     };
 
     const defaultInvoiceConceptTotal = () => invoiceLines?.querySelector('tr[data-invoice-line]')
-        ? '0' : String((invoiceMovementAmountCents() ?? 0) / 100);
+        ? '0' : formatMoneyDecimal(String((invoiceMovementAmountCents() ?? 0) / 100));
 
     const configureInvoiceConcept = (useDefaults = true) => {
         const option = invoiceConcept?.options[invoiceConcept.selectedIndex];
@@ -1240,11 +1289,7 @@
             invoiceConceptQuantity.removeAttribute('max');
             if (useDefaults) invoiceConceptQuantity.value = '1';
         }
-        if (invoiceConceptPrice) {
-            invoiceConceptPrice.min = '0';
-            invoiceConceptPrice.removeAttribute('max');
-            if (useDefaults) invoiceConceptPrice.value = defaultInvoiceConceptTotal();
-        }
+        if (useDefaults) invoiceConceptPrice.value = defaultInvoiceConceptTotal();
         if (useDefaults && invoiceConceptDescription) invoiceConceptDescription.value = option.dataset.description || '';
         if (invoiceConceptTax) {
             const appliesTax = String(option.dataset.applies).toLowerCase() !== 'no';
@@ -1278,7 +1323,7 @@
             invoiceConceptQuantity.value = row.querySelector('[name="quantity[]"]')?.value || '1';
             const storedQuantity = Number(invoiceConceptQuantity.value) || 0;
             const storedUnitPrice = Number(row.querySelector('[name="unit_price[]"]')?.value) || 0;
-            invoiceConceptPrice.value = String(Math.round(storedQuantity * storedUnitPrice * 100) / 100);
+            invoiceConceptPrice.value = formatMoneyDecimal(String(Math.round(storedQuantity * storedUnitPrice * 100) / 100));
             invoiceConceptTax.value = row.querySelector('[name="tax_rate[]"]')?.value || '16';
             invoiceConceptTitle.textContent = 'Editar concepto';
             saveInvoiceConcept.textContent = 'Guardar cambios';
@@ -1556,7 +1601,12 @@
         }
     });
     invoiceConcept?.addEventListener('change', () => configureInvoiceConcept(true));
-    [invoiceConceptQuantity, invoiceConceptPrice].forEach((control) => control?.addEventListener('input', updateInvoiceConceptPreview));
+    invoiceConceptQuantity?.addEventListener('input', updateInvoiceConceptPreview);
+    invoiceConceptPrice?.addEventListener('input', (event) => {
+        if (event.isComposing) return;
+        formatMoneyInput(event);
+        updateInvoiceConceptPreview();
+    });
     invoiceConceptTax?.addEventListener('change', updateInvoiceConceptPreview);
     invoiceConceptClose?.addEventListener('click', closeInvoiceConceptModal);
     invoiceConceptCancel?.addEventListener('click', closeInvoiceConceptModal);
@@ -1607,7 +1657,7 @@
         invoiceLines.querySelector('.invoice-empty')?.remove();
         const row = editingInvoiceLine || document.createElement('tr');
         const quantity = Number(invoiceConceptQuantity.value);
-        const totalWithTax = Number(invoiceConceptPrice.value);
+        const totalWithTax = readMoneyAmount(invoiceConceptPrice.value);
         const unitPrice = totalWithTax / quantity;
         renderInvoiceLine(row, option, {
             description,
@@ -1646,20 +1696,8 @@
         minimumFractionDigits: 2, maximumFractionDigits: 2,
     });
 
-    const readComplementAmount = (value) => {
-        let decimal = value.trim();
-        if (/^\d+,\d{1,2}$/.test(decimal)) {
-            decimal = decimal.replace(',', '.');
-        } else if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(decimal)) {
-            decimal = decimal.replaceAll(',', '');
-        }
-        if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(decimal)) return NaN;
-        const amount = Number(decimal);
-        return Number.isFinite(amount) ? amount : NaN;
-    };
-
     const complementAmountCents = (input) => {
-        const amount = readComplementAmount(input.value);
+        const amount = readMoneyAmount(input.value);
         return Number.isNaN(amount) ? 0 : Math.round(amount * 100);
     };
 
@@ -1814,11 +1852,12 @@
         const amount = row.querySelector('[name="amount[]"]');
         amount.addEventListener('input', (event) => {
             if (event.isComposing) return;
+            formatMoneyInput(event);
             limitComplementAmount(row, amount, complementTotalCents(row));
             recalculateComplement();
         });
         amount.addEventListener('blur', () => {
-            const value = readComplementAmount(amount.value);
+            const value = readMoneyAmount(amount.value);
             if (Number.isFinite(value)) amount.value = complementAmountFormat.format(value);
         });
         const remove = row.querySelector('[data-complement-remove]');
@@ -2043,7 +2082,7 @@
         complementLines.querySelectorAll('tr[data-complement-line][data-validated="true"]').forEach((row) => {
             fields.forEach((name) => {
                 const value = row.querySelector(`[name="${name}"]`).value;
-                formData.append(name, name === 'amount[]' ? readComplementAmount(value).toFixed(2) : value);
+                formData.append(name, name === 'amount[]' ? readMoneyAmount(value).toFixed(2) : value);
             });
         });
     });
@@ -2064,7 +2103,7 @@
         }
         for (const row of rows) {
             const input = row.querySelector('[name="amount[]"]');
-            const amount = readComplementAmount(input.value);
+            const amount = readMoneyAmount(input.value);
             const balance = Number(row.dataset.balance);
             if (Number.isFinite(amount) && amount >= 0.01 && amount <= balance + 0.001) continue;
             event.preventDefault();
